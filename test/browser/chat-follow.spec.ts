@@ -146,5 +146,22 @@ for (const theme of themes) {
     await replace(5);
     await expect(page.locator('.msg')).toHaveCount(5);
     await expect(page.locator('.msg').last()).toContainText('Message 4');
+
+    // Shrinking the scroll viewport (e.g. composer / RunPill / mobile keyboard
+    // mounting after a chat opens) must re-pin to the bottom rather than
+    // leaving the reader scrolled higher up with "↓ Latest" showing.
+    await replace(40);
+    await chat.evaluate(el => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')); });
+    await expect.poll(bottomGap).toBeLessThan(2);
+    await page.evaluate(() => {
+      const root = document.getElementById('root')!;
+      const bar = document.createElement('div');
+      bar.id = 'test-bottom-bar';
+      bar.style.height = '180px';
+      bar.style.flex = 'none';
+      root.appendChild(bar);
+    });
+    await expect.poll(bottomGap).toBeLessThan(2);
+    await expect(page.getByRole('button', { name: 'Jump to latest' })).toHaveCount(0);
   });
 }
