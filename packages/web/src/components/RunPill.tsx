@@ -398,7 +398,7 @@ export function RunPill({
                   <button
                     key={kind}
                     type="button"
-                    className={`btn small recover-${kind}`}
+                    className={`btn sm recover-${kind}`}
                     onClick={() => { onRecover(kind); setOpen(false); }}
                   >
                     {RECOVERY_LABEL[kind]}

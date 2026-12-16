@@ -198,9 +198,9 @@ export function ChangesCard({
           <button type="button" className="changes-history-toggle" onClick={reviewChanges} title="Draft a review prompt in the composer">
             Review with agent
           </button>
-          <div className="changes-mode" role="group" aria-label="Diff view mode">
-            <button type="button" className={mode === "unified" ? "active" : ""} onClick={() => setMode("unified")}>Unified</button>
-            <button type="button" className={mode === "split" ? "active" : ""} onClick={() => setMode("split")}>Split</button>
+          <div className="segmented" role="group" aria-label="Diff view mode">
+            <button type="button" className="seg-btn" aria-pressed={mode === "unified"} onClick={() => setMode("unified")}>Unified</button>
+            <button type="button" className="seg-btn" aria-pressed={mode === "split"} onClick={() => setMode("split")}>Split</button>
           </div>
           <button type="button" className="changes-history-toggle" onClick={toggleHistory}>
             {showHistory ? "Hide history" : "History"}

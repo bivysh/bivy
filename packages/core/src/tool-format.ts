@@ -151,52 +151,146 @@ function splitLines(text: string): string[] {
   return s === "" ? [] : s.split("\n");
 }
 
-/** LCS length table for two line arrays (capped so a huge file can't hang). */
-function lcs(a: string[], b: string[]): number[][] {
+/** Upper bound on Myers edit distance so pathological multi-thousand-line diffs
+ *  cannot stall the browser main thread. Ordinary edits in huge files have tiny
+ *  D and finish in <1 ms. */
+const MYERS_MAX_D = 1200;
+
+/** O((N+M)D) Myers diff over line slices (after trimming shared prefix/suffix). */
+function myersDiff(a: string[], b: string[]): DiffOp[] | null {
   const n = a.length;
   const m = b.length;
-  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i]![j] = a[i] === b[j] ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+  const maxD = Math.min(n + m, MYERS_MAX_D);
+  const offset = maxD;
+  const v = new Int32Array(2 * maxD + 1);
+  const trace: Int32Array[] = [];
+
+  for (let d = 0; d <= maxD; d++) {
+    trace.push(v.slice());
+    for (let k = -d; k <= d; k += 2) {
+      let x: number;
+      if (k === -d || (k !== d && v[offset + k - 1]! < v[offset + k + 1]!)) {
+        x = v[offset + k + 1]!;
+      } else {
+        x = v[offset + k - 1]! + 1;
+      }
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) {
+        x++;
+        y++;
+      }
+      v[offset + k] = x;
+      if (x >= n && y >= m) {
+        const reversed: DiffOp[] = [];
+        let cx = n;
+        let cy = m;
+        for (let step = d; step > 0; step--) {
+          const prev = trace[step]!;
+          const ck = cx - cy;
+          const prevK = (ck === -step || (ck !== step && prev[offset + ck - 1]! < prev[offset + ck + 1]!))
+            ? ck + 1
+            : ck - 1;
+          const prevX = prev[offset + prevK]!;
+          const prevY = prevX - prevK;
+          while (cx > prevX && cy > prevY) {
+            reversed.push({ type: "ctx", text: a[cx - 1]! });
+            cx--;
+            cy--;
+          }
+          if (cx === prevX) {
+            reversed.push({ type: "add", text: b[cy - 1]! });
+            cy--;
+          } else {
+            reversed.push({ type: "del", text: a[cx - 1]! });
+            cx--;
+          }
+        }
+        while (cx > 0 && cy > 0) {
+          reversed.push({ type: "ctx", text: a[cx - 1]! });
+          cx--;
+          cy--;
+        }
+        reversed.reverse();
+        return reversed;
+      }
     }
   }
-  return dp;
+  return null;
 }
 
-const DIFF_LINE_CAP = 900;
-
-/** Produce ordered ctx/add/del ops from old→new text via LCS backtrace. */
+/** Produce ordered ctx/add/del ops from old→new text via Myers diff. */
 export function diffOps(oldText: string, newText: string): DiffOp[] {
   const a = splitLines(oldText);
   const b = splitLines(newText);
-  // Degrade gracefully on very large inputs: whole-block delete then add.
-  if (a.length > DIFF_LINE_CAP || b.length > DIFF_LINE_CAP) {
-    const ops: DiffOp[] = [];
-    if (oldText) for (const t of a) ops.push({ type: "del", text: t });
-    if (newText) for (const t of b) ops.push({ type: "add", text: t });
-    return ops;
+  if (a.length === 0) return b.map((text) => ({ type: "add", text }));
+  if (b.length === 0) return a.map((text) => ({ type: "del", text }));
+
+  // Trim identical prefix and suffix in O(min(N, M)) before running Myers.
+  let prefix = 0;
+  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++;
+  let suffix = 0;
+  while (
+    suffix < a.length - prefix &&
+    suffix < b.length - prefix &&
+    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+  ) {
+    suffix++;
   }
-  const dp = lcs(a, b);
+
+  const aMid = a.slice(prefix, a.length - suffix);
+  const bMid = b.slice(prefix, b.length - suffix);
+  const midOps = aMid.length === 0 && bMid.length === 0
+    ? []
+    : myersDiff(aMid, bMid) ?? [
+        ...aMid.map((text): DiffOp => ({ type: "del", text })),
+        ...bMid.map((text): DiffOp => ({ type: "add", text })),
+      ];
+
   const ops: DiffOp[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) {
-      ops.push({ type: "ctx", text: a[i]! });
-      i++;
-      j++;
-    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
-      ops.push({ type: "del", text: a[i]! });
-      i++;
-    } else {
-      ops.push({ type: "add", text: b[j]! });
-      j++;
-    }
-  }
-  while (i < a.length) ops.push({ type: "del", text: a[i++]! });
-  while (j < b.length) ops.push({ type: "add", text: b[j++]! });
+  for (let i = 0; i < prefix; i++) ops.push({ type: "ctx", text: a[i]! });
+  for (const op of midOps) ops.push(op);
+  for (let i = a.length - suffix; i < a.length; i++) ops.push({ type: "ctx", text: a[i]! });
   return ops;
+}
+
+export interface InlineDiffSegment {
+  text: string;
+  changed: boolean;
+}
+
+/** Compute intra-line character-span emphasis for a paired deletion/addition line.
+ *  Uses shared prefix/suffix trimming so changed words/tokens pop subtly inside
+ *  the line wash without allocating a heavy matrix. */
+export function inlineDiffSegments(oldLine: string, newLine: string): {
+  oldSegs: InlineDiffSegment[];
+  newSegs: InlineDiffSegment[];
+} | null {
+  if (!oldLine || !newLine || oldLine === newLine) return null;
+  // Skip wildly long minified lines so diff rendering stays instant.
+  if (oldLine.length > 600 || newLine.length > 600) return null;
+  let start = 0;
+  const minLen = Math.min(oldLine.length, newLine.length);
+  while (start < minLen && oldLine[start] === newLine[start]) start++;
+  let end = 0;
+  while (
+    end < oldLine.length - start &&
+    end < newLine.length - start &&
+    oldLine[oldLine.length - 1 - end] === newLine[newLine.length - 1 - end]
+  ) {
+    end++;
+  }
+  // Only highlight when the two lines actually share meaningful context (>=20%).
+  const shared = start + end;
+  if (shared === 0 || shared * 5 < Math.max(oldLine.length, newLine.length)) return null;
+  const build = (line: string): InlineDiffSegment[] => {
+    const out: InlineDiffSegment[] = [];
+    if (start > 0) out.push({ text: line.slice(0, start), changed: false });
+    const mid = line.slice(start, line.length - end);
+    if (mid) out.push({ text: mid, changed: true });
+    if (end > 0) out.push({ text: line.slice(line.length - end), changed: false });
+    return out;
+  };
+  return { oldSegs: build(oldLine), newSegs: build(newLine) };
 }
 
 /** Collapse long unchanged runs (>8 lines) to first 3 + skip + last 3. */
