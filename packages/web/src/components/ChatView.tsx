@@ -748,6 +748,8 @@ export function ChatView({
     return el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   }, []);
 
+  const lastScrollTopRef = useRef(0);
+
   // Snap to the bottom with no animation. Auto-follow must be instant: while a
   // turn streams, every chunk (tool card, working row, an assistant message
   // landing) grows the content, and a smooth scroll would start a fresh animation
@@ -756,7 +758,9 @@ export function ChatView({
   // line glued just above the composer.
   const pinToBottom = useCallback(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    lastScrollTopRef.current = el.scrollTop;
   }, []);
 
   // The explicit "↓ Latest" affordance is a user gesture, so a smooth glide reads
@@ -784,10 +788,14 @@ export function ChatView({
   useLayoutEffect(() => {
     const remembered = scrollMemory.current.get(sessionKey ?? "new");
     setPinnedState(remembered?.pinned ?? true);
-    const frame = requestAnimationFrame(() => {
+    const restore = () => {
       const el = scrollRef.current;
-      if (el) el.scrollTop = restoredChatScrollTop(el, remembered);
-    });
+      if (!el) return;
+      el.scrollTop = restoredChatScrollTop(el, remembered);
+      lastScrollTopRef.current = el.scrollTop;
+    };
+    restore();
+    const frame = requestAnimationFrame(restore);
     return () => cancelAnimationFrame(frame);
   }, [sessionKey, setPinnedState]);
 
@@ -811,7 +819,16 @@ export function ChatView({
   const rememberScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
+    const prevTop = lastScrollTopRef.current;
+    const top = el.scrollTop;
+    lastScrollTopRef.current = top;
     const isPinned = atBottom();
+    // While following the bottom, a scroll event where scrollTop did not move
+    // upward comes from layout growth (code headers, images, web fonts),
+    // container shrink (RunPill/composer/keyboard), or smooth-scrolling down to
+    // latest — never from the user scrolling up. Ignore it so we stay pinned
+    // instead of saving a stale mid-chat offset into scrollMemory.
+    if (pinnedRef.current && !isPinned && top >= prevTop) return;
     setPinnedState(isPinned);
     scrollMemory.current.set(
       sessionKey ?? "new",
@@ -829,20 +846,28 @@ export function ChatView({
   // unrelated re-renders while scrolled), so growth never flashes a gap at the
   // bottom or forces synchronous reflows when the user is reading history.
   useLayoutEffect(() => {
-    if (pinnedRef.current) pinToBottom();
+    if (!pinnedRef.current) return;
+    pinToBottom();
+    const frame = requestAnimationFrame(() => {
+      if (pinnedRef.current) pinToBottom();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [entries, working, workingLabel, header, footer, start, pinToBottom]);
 
   // Async layout that arrives without a React render — images decoding, code
-  // blocks, web fonts settling — changes height after the effect above ran, which
-  // would leave the newest line above the fold (the "empty space at the bottom"
-  // symptom). Re-pin whenever the content box actually resizes while following.
+  // block headers, web fonts settling, OR the viewport shrinking when the
+  // composer / RunPill / mobile keyboard grows — changes the bottom offset
+  // after the layout effect ran. Observe both content and scroller so we stay
+  // glued to the latest message while following.
   useEffect(() => {
+    const scroller = scrollRef.current;
     const content = contentRef.current;
-    if (!content || typeof ResizeObserver === "undefined") return;
+    if ((!content && !scroller) || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
       if (pinnedRef.current) pinToBottom();
     });
-    ro.observe(content);
+    if (content) ro.observe(content);
+    if (scroller) ro.observe(scroller);
     return () => ro.disconnect();
   }, [pinToBottom]);
 
