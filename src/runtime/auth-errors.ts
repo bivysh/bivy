@@ -71,6 +71,7 @@ const KNOWN_KEY_PROVIDERS = new Set([
 export function authProviderForSession(runtimeId: string, modelProvider?: string): string | undefined {
   const id = String(runtimeId || "").trim().toLowerCase();
   if (id.startsWith("codex")) return "openai-codex";
+  if (id.startsWith("antigravity") || id === "agy") return "google-ai-ultra";
   const provider = String(modelProvider || "").trim().toLowerCase();
   if (!provider) return undefined;
   if (Object.prototype.hasOwnProperty.call(MODEL_OAUTH_PROVIDERS, provider)) return provider;

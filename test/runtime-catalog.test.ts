@@ -23,6 +23,7 @@ const EXPECTED_PICKER = [
   "claude-code-sdk",
   "codex-approvals",
   "opencode",
+  "antigravity",
   "gemini",
   "qwen",
   "goose",
@@ -81,13 +82,14 @@ assert.equal(listRuntimes().find((r) => r.id === "claude-code-sdk")!.testedVersi
 assert.equal(listRuntimes().find((r) => r.id === "pi")!.protectionLevel, "tool-controls");
 assert.equal(listRuntimes().find((r) => r.id === "claude-code-sdk")!.protectionLevel, "native-sandbox");
 assert.equal(listRuntimes().find((r) => r.id === "gemini")!.protectionLevel, "native-sandbox");
+assert.equal(listRuntimes().find((r) => r.id === "antigravity")!.protectionLevel, "native-sandbox");
 assert.equal(listRuntimes().find((r) => r.id === "opencode")!.protectionLevel, "user-permissions");
 
 // Honesty invariant (docs/agents-not-fully-supported.md): the CLI ProcessRuntime
 // adapters govern at the effect level and stream stdout — they must NOT advertise
 // per-tool approvals, or the PWA renders a control that silently no-ops.
 const CLI_ADAPTERS = [
-  "opencode", "gemini", "qwen", "goose", "aider", "cline", "crush",
+  "opencode", "antigravity", "gemini", "qwen", "goose", "aider", "cline", "crush",
   "cursor", "copilot", "kimi", "grok", "amp", "auggie", "droid", "continue", "kilocode", "rovodev",
 ];
 for (const id of CLI_ADAPTERS) {
@@ -102,7 +104,7 @@ for (const id of CLI_ADAPTERS) {
 // cline --id) — wired as a spec.resume template (see AGENT_PROFILES in
 // src/agents/profiles.ts). Aider and Crush have no such upstream flag, so they stay
 // off until one exists (see the per-agent comments there).
-const RESUME_CAPABLE = ["opencode", "gemini", "qwen", "goose", "cline", "cursor", "amp", "kilocode", "rovodev", "grok", "kimi"];
+const RESUME_CAPABLE = ["opencode", "antigravity", "gemini", "qwen", "goose", "cline", "cursor", "amp", "kilocode", "rovodev", "grok", "kimi"];
 const RESUME_INCAPABLE = ["aider", "crush", "copilot", "auggie", "droid", "continue"];
 for (const id of RESUME_CAPABLE) {
   const caps = listRuntimes().find((r) => r.id === id)!.capabilities as Record<string, unknown>;
@@ -116,7 +118,7 @@ for (const id of RESUME_INCAPABLE) {
 // modelSelection is advertised only where the adapter can actually drive the
 // agent's model (a launch flag + a selectable list) — and NOT where it can't, so
 // the picker never renders a model dropdown that no-ops.
-const MODEL_CAPABLE = ["gemini", "qwen", "aider", "opencode", "codex-approvals", "cursor", "copilot", "grok", "droid", "continue", "kilocode"];
+const MODEL_CAPABLE = ["antigravity", "gemini", "qwen", "aider", "opencode", "codex-approvals", "cursor", "copilot", "grok", "droid", "continue", "kilocode"];
 const MODEL_INCAPABLE = ["goose", "cline", "crush", "amp", "auggie", "rovodev", "kimi"];
 for (const id of MODEL_CAPABLE) {
   const caps = listRuntimes().find((r) => r.id === id)!.capabilities as Record<string, unknown>;
@@ -130,7 +132,7 @@ for (const id of MODEL_INCAPABLE) {
 // usageReporting is advertised only for the agents whose structured parser
 // extracts token usage (gemini-json / goose-stream-json). The dumb-pipe streamers
 // (opencode/aider/cline/crush) and OpenCode have no usage parser, so it stays off.
-const USAGE_CAPABLE = ["gemini", "qwen", "goose"];
+const USAGE_CAPABLE = ["antigravity", "gemini", "qwen", "goose"];
 const USAGE_INCAPABLE = ["opencode", "aider", "cline", "crush", "cursor", "copilot", "kimi", "grok", "amp", "auggie", "droid", "continue", "kilocode", "rovodev"];
 for (const id of USAGE_CAPABLE) {
   const caps = listRuntimes().find((r) => r.id === id)!.capabilities as Record<string, unknown>;
@@ -180,6 +182,7 @@ assert.equal((aiderCaps.sessionActions as Record<string, unknown>).resume, false
 
 // Newly promoted agents are present with their display names.
 const byId = Object.fromEntries(listRegisteredAgents().map((r) => [r.id, r]));
+assert.equal(byId.antigravity.displayName, "Antigravity");
 assert.equal(byId.qwen.displayName, "Qwen Code");
 assert.equal(byId.cline.displayName, "Cline");
 assert.equal(byId.crush.displayName, "Crush");

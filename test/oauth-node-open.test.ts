@@ -29,5 +29,9 @@ assert.deepEqual(
   openOAuthLoginOnNode({ provider: "openai-codex", status: "waiting", authUrl: "https://auth.openai.com/oauth/authorize?state=x" }, () => false),
   { opened: false, error: "This machine cannot open a graphical browser." },
 );
+assert.deepEqual(
+  openOAuthLoginOnNode({ provider: "google-ai-ultra", status: "waiting", authUrl: "https://accounts.google.com/o/oauth2/v2/auth?client_id=test" }, opener),
+  { opened: true },
+);
 
 console.log("oauth-node-open: all tests passed");

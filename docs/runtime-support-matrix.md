@@ -16,6 +16,7 @@ per-agent pages under [docs/agents/](agents/README.md).
 | [Claude Code](agents/claude-code.md) | `claude-code-sdk` | Supported | Yes | Yes | Yes | Yes | Yes | Yes | **Yes** | Bivy vault, else agent login | SDK protocol bridge explicitly targets the operator-installed `claude` command and reuses its config/sessions; signs in with the vault's Anthropic login when present. |
 | [Codex (approvals)](agents/codex.md) | `codex-approvals` | Supported | Yes | Yes | Partial | Yes | Yes | Yes | **Yes** | Codex CLI/OpenAI | App-server shim: per-tool Approve/Deny, model + reasoning-effort selection, thread resume, usage reporting, native discovery. The single "Codex" surfaced in the picker. Release-tested against Codex CLI 0.167.0. |
 | [OpenCode](agents/opencode.md) | `opencode` | Supported | Yes | Yes | Yes | Yes | Yes (ACP) | **Per-tool (Approve/Deny)** | No | OpenCode CLI | Driven through its native `opencode acp` server by default → the governed `ProtocolRuntime`: per-tool approvals, `session/load` resume, and a model list read from the live session. Falls back to the `opencode run` pipe (effect-level governance, `--model`, `-s <id>` resume) when the installed binary has no `acp` subcommand. Release-tested against OpenCode 1.19.5. |
+| [Antigravity](agents/antigravity.md) | `antigravity` | Supported | Yes | Yes | Yes | Yes | Yes (`--model`) | Native sandbox (`--mode` / `--sandbox`) | No | Antigravity CLI / Google | `antigravity-stream-json` NDJSON parser (`agy --output-format stream-json -p`); supports Gemini 4 Neon/Carbon/Hydrogen, `--effort` reasoning levels, `--conversation <id>` resume, and opt-in `agy acp` via `BIVY_ANTIGRAVITY_ACP=1`. |
 | [Gemini CLI](agents/gemini-cli.md) | `gemini` | Supported | Yes | Yes | Yes | Yes | Yes (`-m`) | Native sandbox (`--approval-mode`) | No | Gemini CLI | `gemini-json` final-object parser; native auth; resumes via `-r <id>` (tier-aware `--approval-mode`). |
 | [Qwen Code](agents/qwen-code.md) | `qwen` | Supported | Yes | Yes | Yes | Yes | Yes (`-m`) | Native sandbox (`--approval-mode`) | No | Qwen Code CLI | Gemini-CLI fork: reuses the `gemini-json` parser, approval-mode containment, and `--resume <id>` form. |
 | [Goose](agents/goose.md) | `goose` | Supported | Yes | Yes | Yes | Yes | No | Effect-level (FS/MCP/net) | No | Goose CLI | `goose-stream-json` streaming parser; resumes via `--resume --session-id <id>`. |
@@ -70,7 +71,7 @@ can instead be driven through `bin/acp-shim.mjs` → the governed `ProtocolRunti
 activity, **`session/load` resume**, and **model selection** (`session/set_model`, with the list read from the live session so it
 matches the providers that node has actually authenticated) with zero per-agent
 code. The picker agents that ship a native ACP server declare it as data (an
-`acp` field in `AGENT_PROFILES`): **Gemini** (`--experimental-acp`), **Qwen
+`acp` field in `AGENT_PROFILES`): **Antigravity** (`acp`), **Gemini** (`--experimental-acp`), **Qwen
 Code** (`--experimental-acp` / newer `--acp`), **OpenCode** (`acp`), **Grok**
 (`agent stdio`), **Goose** (`acp`), **Kilo Code** (`acp`), **Cursor** (`acp`),
 **Cline** (`--acp`), and **GitHub Copilot** (`--acp`).

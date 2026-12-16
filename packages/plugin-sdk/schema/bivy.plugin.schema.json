@@ -528,6 +528,7 @@
                 "codex-json",
                 "goose-stream-json",
                 "gemini-json",
+                "antigravity-stream-json",
                 "generic-stream-json",
                 "generic-json"
               ]

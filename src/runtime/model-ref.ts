@@ -22,6 +22,7 @@ export interface ModelRef {
  * plan is `openai-codex` in Bivy and Pi, but plain `openai` in OpenCode. */
 const PROVIDER_EQUIVALENTS: Record<string, string> = {
   "openai-codex": "openai",
+  "google-ai-ultra": "google",
 };
 
 /**

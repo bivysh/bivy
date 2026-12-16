@@ -6,6 +6,7 @@ import {
   BIVY_PROVIDER_CATALOG,
   BIVY_PROVIDER_CATALOG_VERSION,
   bivyProvider,
+  modelAuthApiKeyProvider,
   searchBivyProviders,
 } from "../src/index.js";
 
@@ -28,7 +29,12 @@ describe("Bivy provider catalog", () => {
   it("exports API-key providers and a useful baseline model snapshot", () => {
     expect(BIVY_API_KEY_PROVIDER_IDS).toContain("anthropic");
     expect(BIVY_API_KEY_PROVIDER_IDS).not.toContain("openai-codex");
+    expect(BIVY_API_KEY_PROVIDER_IDS).not.toContain("google-ai-ultra");
     expect(bivyProvider("anthropic")?.models.length).toBeGreaterThan(0);
     expect(bivyProvider("openai")?.models.some((model) => model.id === "gpt-5.4")).toBe(true);
+    expect(bivyProvider("google")?.models.some((model) => model.id === "gemini-4-neon")).toBe(true);
+    expect(bivyProvider("antigravity")?.id).toBe("google-ai-ultra");
+    expect(bivyProvider("google-ai-ultra")?.models.some((model) => model.id === "gemini-4-neon")).toBe(true);
+    expect(modelAuthApiKeyProvider("google-ai-ultra")).toBe("google");
   });
 });

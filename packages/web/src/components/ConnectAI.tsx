@@ -68,7 +68,7 @@ export function ConnectAI({ state, place, startError, onRetry, onDone, onUseOwn,
     <section className="card readiness" aria-labelledby="connect-ai-title">
       <h2 id="connect-ai-title" className="card-title">Connect your AI</h2>
       <p className="card-sub">
-        Sign in with the plans you already pay for. Connect both to switch agents any time.{" "}
+        Sign in with the plans you already pay for. Connect more than one to switch agents any time.{" "}
         {sharedBy
           ? ""
           : cloud

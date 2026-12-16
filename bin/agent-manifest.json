@@ -84,6 +84,25 @@
       }
     },
     {
+      "id": "antigravity",
+      "label": "Antigravity",
+      "command": "agy",
+      "hidden": false,
+      "supportTier": "supported",
+      "certification": "adapter-tested",
+      "headlessFlags": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--conversation"
+      ],
+      "install": {
+        "kind": "curl",
+        "display": "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+        "shell": "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+      }
+    },
+    {
       "id": "gemini",
       "label": "Gemini CLI",
       "command": "gemini",

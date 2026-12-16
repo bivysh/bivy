@@ -10,7 +10,7 @@
  * connect to a node. Runtime discovery may augment this snapshot but does not
  * own these provider identities.
  */
-export const BIVY_PROVIDER_CATALOG_VERSION = "2026-11-01";
+export const BIVY_PROVIDER_CATALOG_VERSION = "2026-12-16";
 
 export type ProviderAuthMethod =
   | { kind: "api_key"; label: string; helpUrl?: string }
@@ -61,8 +61,17 @@ export const BIVY_PROVIDER_CATALOG: readonly BivyProviderDefinition[] = [
     { id: "gpt-5.6-luna", name: "GPT-5.6 Luna", reasoning: true },
   ] },
   { id: "google", name: "Google Gemini", aliases: ["gemini"], authMethods: [apiKey("Gemini API key", "https://aistudio.google.com/app/apikey"), reference], env: ["GEMINI_API_KEY", "GOOGLE_API_KEY"], compatibility: "google", helpUrl: "https://ai.google.dev/gemini-api/docs", models: [
+    { id: "gemini-4-neon", name: "Gemini 4 Neon", reasoning: true, contextWindow: 1048576, maxTokens: 65536 },
+    { id: "gemini-4-carbon", name: "Gemini 4 Carbon", reasoning: true, contextWindow: 1048576, maxTokens: 32768 },
+    { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", reasoning: true, contextWindow: 1048576, maxTokens: 65536 },
     { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", reasoning: true },
     { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", reasoning: true },
+  ] },
+  { id: "google-ai-ultra", name: "Google — AI Ultra subscription", aliases: ["antigravity", "google-ultra"], authMethods: [oauth("Google AI Ultra", "google-ai-ultra")], compatibility: "google", helpUrl: "https://antigravity.google/docs/models", models: [
+    { id: "gemini-4-neon", name: "Gemini 4 Neon", reasoning: true, contextWindow: 1048576, maxTokens: 65536 },
+    { id: "gemini-4-carbon", name: "Gemini 4 Carbon", reasoning: true, contextWindow: 1048576, maxTokens: 65536 },
+    { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", reasoning: true, contextWindow: 1048576, maxTokens: 65536 },
+    { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite", reasoning: true, contextWindow: 1048576, maxTokens: 65536 },
   ] },
   { id: "xai", name: "xAI", authMethods: [oauth("Grok / X subscription", "xai"), apiKey("xAI API key", "https://console.x.ai"), reference], env: ["XAI_API_KEY", "GROK_API_KEY"], compatibility: "openai", models: [] },
   { id: "openrouter", name: "OpenRouter", authMethods: [apiKey("OpenRouter API key", "https://openrouter.ai/keys"), reference], env: ["OPENROUTER_API_KEY"], compatibility: "openai", models: [] },

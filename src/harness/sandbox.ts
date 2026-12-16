@@ -70,6 +70,19 @@ function geminiApprovalArgs(tier: SandboxTier): string[] {
   }
 }
 
+/** Antigravity CLI expresses containment through --mode / --sandbox / --dangerously-skip-permissions. */
+function antigravitySandboxArgs(tier: SandboxTier): string[] {
+  switch (tier) {
+    case "read-only":
+      return ["--mode", "plan"];
+    case "danger-full-access":
+      return ["--dangerously-skip-permissions"];
+    case "workspace-write":
+    default:
+      return ["--mode", "accept-edits", "--sandbox"];
+  }
+}
+
 /**
  * Native sandbox/approval flags for an agent at a tier. Empty when the agent has
  * no native sandbox. These are inserted by the runtime when composing the
@@ -79,6 +92,8 @@ export function sandboxArgsFor(agentId: string, tier: SandboxTier): string[] {
   switch (agentId) {
     case "codex":
       return tier === "workspace-write" ? ["--sandbox", tier, "-c", CODEX_WORKSPACE_NETWORK] : ["--sandbox", tier];
+    case "antigravity":
+      return antigravitySandboxArgs(tier);
     // Qwen Code is a Gemini-CLI fork and shares its `--approval-mode` flag.
     case "gemini":
     case "qwen":

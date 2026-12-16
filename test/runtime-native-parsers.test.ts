@@ -1,7 +1,7 @@
 // Fixtures below are REAL event shapes captured from the installed CLIs
 // (codex-cli 0.142, goose 1.41, gemini-cli 0.49) — see the parser docs.
 import assert from "node:assert/strict";
-import { codexJsonParser, gooseStreamJsonParser, geminiJsonParser } from "../src/runtime/cli-parsers.js";
+import { codexJsonParser, gooseStreamJsonParser, geminiJsonParser, antigravityStreamJsonParser } from "../src/runtime/cli-parsers.js";
 import type { RuntimeEvent } from "../src/runtime/types.js";
 
 let failures = 0;
@@ -163,6 +163,33 @@ check("gemini: error object becomes a session.error", () => {
     `{ "session_id": "x", "error": { "type": "Error", "message": "Please set an Auth method", "code": 41 } }`,
   ], 41);
   assert.ok(events.some((e) => e.type === "session.error" && /Auth method/.test((e as any).error)));
+});
+
+// ---- Antigravity `agy --output-format stream-json` ------------------------
+check("antigravity: streams text deltas, tool calls, conversation_id, and usage", () => {
+  const p = antigravityStreamJsonParser();
+  const events = run(p, [
+    `{"event":"init","conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","init":{"cwd":"/repo","permission_mode":"request-review"}}`,
+    `{"event":"step_update","step_update":{"conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"echo hi"}}}}`,
+    `{"event":"step_update","step_update":{"conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","step_index":1,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"echo hi"},"output":"hi\\n"}}}`,
+    `{"event":"step_update","step_update":{"conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","step_index":2,"state":"ACTIVE","step_type":"agent_response","text_delta":"Hello "}}`,
+    `{"event":"step_update","step_update":{"conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","step_index":2,"state":"DONE","step_type":"agent_response","text_delta":"world."}}`,
+    `{"event":"result","result":{"conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","status":"SUCCESS","response":"Hello world.","usage":{"input_tokens":100,"output_tokens":20,"cache_read_tokens":50,"total_tokens":120}}}`,
+  ]);
+  assert.equal(p.sessionRef?.(), "c3b66b04-872b-4fbe-a3a4-058a026ef20a");
+  assert.equal(events.filter((e) => e.type === "tool_call").length, 1, "ACTIVE + DONE emit a single tool card");
+  assert.equal(events.filter((e) => e.type === "tool_result").length, 1);
+  assert.equal(lastText(events), "Hello world.");
+  assert.equal(p.usage?.()?.tokens?.cacheRead, 50);
+  assert.equal(types(events).filter((t) => t === "agent_end").length, 1);
+});
+
+check("antigravity: ERROR result becomes a session.error", () => {
+  const p = antigravityStreamJsonParser();
+  const events = run(p, [
+    `{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"authentication required"}}`,
+  ], 1);
+  assert.ok(events.some((e) => e.type === "session.error" && /authentication required/.test((e as any).error)));
 });
 
 if (failures > 0) {

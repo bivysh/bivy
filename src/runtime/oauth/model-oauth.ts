@@ -11,11 +11,12 @@
 // UX layer (server.ts, bivy-login.ts) no longer imports any Pi type.
 
 import http from "node:http";
-import { randomBytes } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { randomBytes, webcrypto } from "node:crypto";
 import { createPkce } from "../../integrations/oauth.js";
 import { createCredentialVault, type OAuthCredential } from "../credential-store.js";
 import { DEFAULT_LABEL, type SyncPolicy } from "../../credentials/records.js";
-import { getModelOAuthProvider, type ModelOAuthProvider } from "./model-oauth-providers.js";
+import { getModelOAuthProvider, resolveOAuthClient, type ModelOAuthProvider } from "./model-oauth-providers.js";
 import { oauthRefreshAllowed, refreshCoordinator, type RefreshTurn } from "./refresh-policy.js";
 
 // --- Bivy-owned login interaction (same shape Pi used, now ours) -------------
@@ -39,6 +40,14 @@ export interface AuthInteraction {
   notify(event: AuthEvent): void;
 }
 
+export interface DpopJwk {
+  kty: string;
+  crv: string;
+  x: string;
+  y: string;
+  d: string;
+}
+
 interface OAuthTokens {
   access: string;
   refresh: string;
@@ -50,6 +59,10 @@ interface OAuthTokens {
   accountId?: string;
   /** When the sign-in itself ends (see OAuthCredential.signInEndsAt). */
   signInEndsAt?: number;
+  /** RFC 9449 DPoP private JWK bound to the refresh token (Google AI Ultra). */
+  dpopKey?: DpopJwk;
+  /** Latest server-issued DPoP-Nonce for refresh proofs. */
+  dpopNonce?: string;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -156,6 +169,8 @@ function credentialFrom(tokens: OAuthTokens): OAuthCredential {
     refreshedAt: tokens.refreshedAt,
     ...(tokens.accountId ? { accountId: tokens.accountId } : {}),
     ...(tokens.signInEndsAt ? { signInEndsAt: tokens.signInEndsAt } : {}),
+    ...(tokens.dpopKey ? { dpopKey: tokens.dpopKey } : {}),
+    ...(tokens.dpopNonce ? { dpopNonce: tokens.dpopNonce } : {}),
   };
 }
 
@@ -211,7 +226,7 @@ function respondHtml(res: http.ServerResponse, status: number, title: string, bo
 }
 
 /** Local HTTP listener that resolves the authorization code from the provider redirect. */
-function startCallbackServer(host: string, port: number, pathName: string, expectedState: string, signal?: AbortSignal): { promise: Promise<string>; close: () => void } {
+function startCallbackServer(host: string, port: number, pathName: string, expectedState: string, signal?: AbortSignal): { promise: Promise<string>; ready: Promise<number>; close: () => void } {
   let server: http.Server | undefined;
   let closed = false;
   const close = () => {
@@ -219,6 +234,12 @@ function startCallbackServer(host: string, port: number, pathName: string, expec
     closed = true;
     try { server?.close(); } catch { /* ignore */ }
   };
+  let resolveReady!: (boundPort: number) => void;
+  let rejectReady!: (err: unknown) => void;
+  const ready = new Promise<number>((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
   const promise = new Promise<string>((resolve, reject) => {
     server = http.createServer((req, res) => {
       let url: URL;
@@ -258,12 +279,19 @@ function startCallbackServer(host: string, port: number, pathName: string, expec
     server.on("error", (err) => {
       // e.g. the callback port is busy — the manual-paste path still works.
       close();
+      rejectReady(err);
       reject(err);
     });
-    signal?.addEventListener("abort", () => { close(); reject(new Error("Login aborted")); }, { once: true });
+    server.on("listening", () => {
+      const addr = server?.address() as AddressInfo | null;
+      resolveReady(addr && typeof addr.port === "number" ? addr.port : port);
+    });
+    signal?.addEventListener("abort", () => { close(); rejectReady(new Error("Login aborted")); reject(new Error("Login aborted")); }, { once: true });
     server.listen(port, host);
   });
-  return { promise, close };
+  // Avoid unhandled rejections when callers only await `promise` (fixed-port flows).
+  ready.catch(() => {});
+  return { promise, ready, close };
 }
 
 async function loginAuthCode(provider: ModelOAuthProvider, interaction: AuthInteraction): Promise<OAuthTokens> {
@@ -450,6 +478,271 @@ async function loginOpenAICodexDeviceCode(provider: ModelOAuthProvider, interact
   return tokensFrom(provider, payload);
 }
 
+// --- Google Desktop OAuth + PKCE + DPoP (RFC 9449, Google AI Ultra) ----------
+
+const textEncoder = new TextEncoder();
+const subtle = globalThis.crypto?.subtle ?? webcrypto.subtle;
+
+function base64url(bytes: ArrayBuffer | Uint8Array): string {
+  return Buffer.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).toString("base64url");
+}
+
+async function createDpopKey(): Promise<DpopJwk> {
+  const { privateKey } = await subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const { kty, crv, x, y, d } = await subtle.exportKey("jwk", privateKey);
+  if (!kty || !crv || !x || !y || !d) throw new Error("Failed to export DPoP key");
+  return { kty, crv, x, y, d };
+}
+
+function readDpopKey(credential: OAuthCredential): DpopJwk | undefined {
+  const key = credential.dpopKey as Partial<DpopJwk> | undefined;
+  if (!key || typeof key !== "object") return undefined;
+  const fields = [key.kty, key.crv, key.x, key.y, key.d];
+  if (!fields.every((field) => typeof field === "string" && field.length > 0)) return undefined;
+  return key as DpopJwk;
+}
+
+/** Sign an RFC 9449 DPoP proof (ES256 raw R||S 64-byte signature). */
+async function createDpopProof(key: DpopJwk, htu: string, claims: { jti: string; nonce?: string; iat?: number }): Promise<string> {
+  const { kty, crv, x, y } = key;
+  const header = { typ: "dpop+jwt", alg: "ES256", jwk: { kty, crv, x, y } };
+  const iat = claims.iat ?? Math.floor(Date.now() / 1000);
+  const payload: Record<string, unknown> = {
+    jti: claims.jti,
+    htm: "POST",
+    htu,
+    iat,
+    ...(claims.nonce ? { nonce: claims.nonce } : {}),
+  };
+  const input = `${base64url(textEncoder.encode(JSON.stringify(header)))}.${base64url(textEncoder.encode(JSON.stringify(payload)))}`;
+  const signingKey = await subtle.importKey("jwk", key, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const signature = await subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signingKey, textEncoder.encode(input));
+  return `${input}.${base64url(signature)}`;
+}
+
+async function postDpopToken(
+  url: string,
+  client: { clientId: string; clientSecret?: string },
+  params: Record<string, string>,
+  dpop: string,
+  signal?: AbortSignal,
+): Promise<{ status: number; body: Record<string, unknown>; nonce?: string; serverTime?: number }> {
+  const form: Record<string, string> = {
+    ...params,
+    client_id: client.clientId,
+    ...(client.clientSecret ? { client_secret: client.clientSecret } : {}),
+  };
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", DPoP: dpop },
+    body: new URLSearchParams(form).toString(),
+    signal,
+  });
+  const text = await res.text();
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    body = { error: `HTTP ${res.status}`, error_description: text.slice(0, 200) };
+  }
+  const dateHeader = typeof res.headers?.get === "function" ? res.headers.get("date") : null;
+  const parsedDate = dateHeader ? Date.parse(dateHeader) : NaN;
+  const nonce = (typeof res.headers?.get === "function" ? res.headers.get("dpop-nonce") : null) ?? undefined;
+  return {
+    status: res.status,
+    body,
+    nonce,
+    serverTime: Number.isNaN(parsedDate) ? undefined : Math.floor(parsedDate / 1000),
+  };
+}
+
+function checkGoogleIdToken(idToken: unknown, nonce: string, clientId: string): void {
+  if (typeof idToken !== "string" || !idToken) throw new Error("Google sign-in returned no ID token");
+  const parts = idToken.split(".");
+  if (parts.length < 2 || !parts[1]) throw new Error("Google sign-in returned a malformed ID token");
+  let claims: Record<string, unknown>;
+  try {
+    claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as Record<string, unknown>;
+  } catch {
+    throw new Error("Google sign-in returned an unreadable ID token");
+  }
+  const issuerOk = claims.iss === "https://accounts.google.com" || claims.iss === "accounts.google.com";
+  const exp = Number(claims.exp ?? 0);
+  const notExpired = Number.isFinite(exp) && exp * 1000 > Date.now() - 60_000;
+  if (!issuerOk || claims.aud !== clientId || claims.nonce !== nonce || !notExpired) {
+    throw new Error("Google sign-in returned an ID token that failed validation");
+  }
+}
+
+async function loginGoogleDpopAuthCode(provider: ModelOAuthProvider, interaction: AuthInteraction): Promise<OAuthTokens> {
+  const client = resolveOAuthClient(provider);
+  const { verifier, challenge } = createPkce();
+  const state = randomBytes(32).toString("base64url");
+  const nonce = randomBytes(32).toString("base64url");
+  const dpopKey = await createDpopKey();
+
+  const callbackPath = provider.callback?.path ?? "/oauth2callback";
+  const redirectHost = provider.callback?.redirectHost ?? "127.0.0.1";
+  const bindHost = process.env.PI_OAUTH_CALLBACK_HOST || "127.0.0.1";
+  const sources: Promise<string>[] = [];
+  const closers: Array<() => void> = [];
+  let port = provider.callback?.port ?? 0;
+
+  const server = startCallbackServer(bindHost, port, callbackPath, state, interaction.signal);
+  closers.push(server.close);
+  try {
+    port = await server.ready;
+    sources.push(server.promise);
+  } catch {
+    // Callback bind failed (e.g. restricted environment); manual paste still works.
+    // Silence server.promise since the same error also rejected it.
+    server.promise.catch(() => {});
+    port = port || 51121;
+  }
+
+  const redirectUri = `http://${redirectHost}:${port}${callbackPath}`;
+  const authorizeUrl = new URL(provider.authorizeUrl!);
+  for (const [k, v] of Object.entries(provider.authorizeParams ?? {})) authorizeUrl.searchParams.set(k, v);
+  authorizeUrl.searchParams.set("client_id", client.clientId);
+  authorizeUrl.searchParams.set("redirect_uri", redirectUri);
+  authorizeUrl.searchParams.set("response_type", "code");
+  authorizeUrl.searchParams.set("scope", provider.scopes);
+  authorizeUrl.searchParams.set("code_challenge", challenge);
+  authorizeUrl.searchParams.set("code_challenge_method", "S256");
+  authorizeUrl.searchParams.set("state", state);
+  authorizeUrl.searchParams.set("nonce", nonce);
+
+  interaction.notify({
+    type: "auth_url",
+    url: authorizeUrl.toString(),
+    instructions: "Continue with Google in your browser. If the browser is on another machine, paste the final URL from its address bar back here.",
+  });
+  if (provider.signInNotice) {
+    interaction.notify({ type: "info", message: provider.signInNotice.message, links: provider.signInNotice.links });
+  }
+
+  sources.push(interaction.prompt({
+    type: "manual_code",
+    message: "Paste the redirect URL or authorization code:",
+    placeholder: redirectUri,
+    signal: interaction.signal,
+  }));
+
+  let raw: string;
+  try {
+    raw = await Promise.any(sources);
+  } catch (error) {
+    if (error instanceof AggregateError) {
+      const last = error.errors[error.errors.length - 1];
+      throw last instanceof Error ? last : new Error("Sign-in did not complete");
+    }
+    throw error;
+  } finally {
+    for (const close of closers) close();
+  }
+
+  const trimmed = raw.trim();
+  let code: string;
+  if (trimmed.includes("://")) {
+    let pasted: URL;
+    try {
+      pasted = new URL(trimmed);
+    } catch {
+      throw new Error("Invalid redirect URL. Paste the full redirect URL or authorization code.");
+    }
+    const pastedState = pasted.searchParams.get("state");
+    if (pastedState && pastedState !== state) throw new Error("Sign-in state mismatch");
+    const err = pasted.searchParams.get("error");
+    if (err === "access_denied") throw new Error("Sign-in was canceled");
+    if (err) throw new Error(`Google sign-in failed: ${err}`);
+    code = pasted.searchParams.get("code") ?? "";
+    if (!code) throw new Error("Missing authorization code");
+  } else {
+    code = extractAuthCode(trimmed);
+  }
+
+  interaction.notify({ type: "progress", message: "Finishing sign-in…" });
+  const jti = base64url(await subtle.digest("SHA-256", textEncoder.encode(code)));
+  const proof = await createDpopProof(dpopKey, provider.tokenUrl, { jti });
+  const { status, body } = await postDpopToken(provider.tokenUrl, client, {
+    grant_type: "authorization_code",
+    code,
+    code_verifier: verifier,
+    redirect_uri: redirectUri,
+  }, proof, interaction.signal);
+
+  if (status !== 200 || typeof body.access_token !== "string" || !body.access_token || typeof body.refresh_token !== "string" || !body.refresh_token) {
+    const errCode = typeof body.error === "string" ? body.error : "";
+    const description = typeof body.error_description === "string" ? body.error_description : "";
+    throw new OAuthTokenError(status, errCode, description || `Google sign-in failed (${status})`);
+  }
+  if (provider.requiredScope) {
+    const granted = typeof body.scope === "string" ? body.scope.split(" ") : [];
+    if (!granted.includes(provider.requiredScope)) {
+      throw new Error(`Google did not grant access to ${provider.displayName}. Try signing in again.`);
+    }
+  }
+  checkGoogleIdToken(body.id_token, nonce, client.clientId);
+
+  const tokens = tokensFrom(provider, body);
+  const signInEndsAt = tokens.signInEndsAt ?? (provider.signInLifetimeMs ? tokens.refreshedAt + provider.signInLifetimeMs : undefined);
+  return { ...tokens, ...(signInEndsAt ? { signInEndsAt } : {}), dpopKey };
+}
+
+async function refreshGoogleDpopTokens(provider: ModelOAuthProvider, current: OAuthCredential, turn?: RefreshTurn): Promise<OAuthTokens> {
+  if (!turn && !oauthRefreshAllowed()) {
+    throw new Error(`This machine doesn't refresh sign-ins; "${provider.id}" is refreshed by the machine that owns the login`);
+  }
+  const refresh = typeof current.refresh === "string" ? current.refresh : "";
+  if (!refresh) throw new OAuthTokenError(401, "invalid_grant", `No refresh token stored for "${provider.id}"`);
+  const dpopKey = readDpopKey(current);
+  if (!dpopKey) {
+    throw new OAuthTokenError(401, "invalid_grant", `Your ${provider.displayName} sign-in is missing its DPoP key. Sign in again.`);
+  }
+  const client = resolveOAuthClient(provider);
+  const proofClaims: { nonce?: string; iat?: number } = {
+    ...(typeof current.dpopNonce === "string" && current.dpopNonce ? { nonce: current.dpopNonce } : {}),
+  };
+
+  const send = async () => {
+    const proof = await createDpopProof(dpopKey, provider.tokenUrl, {
+      jti: randomBytes(24).toString("base64url"),
+      ...proofClaims,
+    });
+    return postDpopToken(provider.tokenUrl, client, {
+      grant_type: "refresh_token",
+      refresh_token: refresh,
+    }, proof);
+  };
+
+  let result = await send();
+  for (let retry = 0; retry < 2; retry += 1) {
+    if (result.body.error === "use_dpop_nonce" && result.nonce && proofClaims.nonce !== result.nonce) {
+      proofClaims.nonce = result.nonce;
+    } else if (result.body.error === "invalid_dpop_proof" && proofClaims.iat === undefined && result.serverTime) {
+      proofClaims.iat = result.serverTime;
+    } else {
+      break;
+    }
+    result = await send();
+  }
+
+  const { status, body, nonce } = result;
+  if (status !== 200 || typeof body.access_token !== "string" || !body.access_token) {
+    const code = typeof body.error === "string" ? body.error : "";
+    const description = typeof body.error_description === "string" ? body.error_description : "";
+    throw new OAuthTokenError(status, code, description || `Google token refresh failed (${status})`);
+  }
+
+  const tokens = tokensFrom(provider, body, {
+    refresh,
+    accountId: typeof current.accountId === "string" ? current.accountId : undefined,
+    signInEndsAt: typeof current.signInEndsAt === "number" ? current.signInEndsAt : undefined,
+  });
+  const dpopNonce = nonce ?? proofClaims.nonce;
+  return { ...tokens, dpopKey, ...(dpopNonce ? { dpopNonce } : {}) };
+}
+
 // --- Public API --------------------------------------------------------------
 
 /** Provider ids Bivy can natively drive a subscription login for. */
@@ -467,12 +760,14 @@ export async function loginModelOAuth(credsDir: string, providerId: string, inte
   const tokens =
     provider.flow === "device_code" ? await loginDeviceCode(provider, interaction)
     : provider.flow === "openai_codex_device_code" ? await loginOpenAICodexDeviceCode(provider, interaction)
+    : provider.flow === "google_dpop_auth_code" ? await loginGoogleDpopAuthCode(provider, interaction)
     : await loginAuthCode(provider, interaction);
   await createCredentialVault(credsDir).modifyRecord(providerId, label, async () => credentialFrom(tokens), sync);
 }
 
 /** Exchange the refresh token for a fresh credential (network call; throws on failure). */
 async function refreshTokens(provider: ModelOAuthProvider, current: OAuthCredential, turn?: RefreshTurn): Promise<OAuthTokens> {
+  if (provider.flow === "google_dpop_auth_code") return refreshGoogleDpopTokens(provider, current, turn);
   if (!turn && !oauthRefreshAllowed()) throw new Error(`This machine doesn't refresh sign-ins; "${provider.id}" is refreshed by the machine that owns the login`);
   const refresh = typeof current.refresh === "string" ? current.refresh : "";
   if (!refresh) throw new Error(`No refresh token stored for "${provider.id}"`);
@@ -549,7 +844,7 @@ export async function refreshModelOAuthState(
     if (!found || !result || result.type !== "oauth") return { state: "reconnect_required", error: "No OAuth credential is stored" };
     return { state: wasExpired ? "expired" : "fresh", access: result.access };
   } catch (error) {
-    const reconnect = error instanceof OAuthTokenError && (error.code === "invalid_grant" || error.code === "invalid_token" || error.status === 401);
+    const reconnect = error instanceof OAuthTokenError && (error.code === "invalid_grant" || error.code === "invalid_token" || error.code === "unauthorized_client" || error.status === 401);
     return { state: reconnect ? "reconnect_required" : "transient_failure", error: error instanceof Error ? error.message : String(error) };
   } finally {
     await turn?.finish(refreshed).catch(() => undefined);
