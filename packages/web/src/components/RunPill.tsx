@@ -238,6 +238,11 @@ export function RunPill({
         <span className="run-pill-stat"><StatusDot status={statusClass} />{statusLabel}</span>
         <PrBadge prs={gh.prs} />
         {filesLabel && <span className="run-pill-files">{filesLabel}</span>}
+        {context && contextPct >= CONTEXT_NEARLY_FULL_PCT && (
+          <Badge tone="warn" variant="soft" title={`Context window ${contextPct}% full`}>
+            {contextPct}% ctx
+          </Badge>
+        )}
       </button>
       {open && (
         <Sheet

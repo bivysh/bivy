@@ -3380,7 +3380,8 @@ p.setup-note .btn.link { min-height: 44px; margin-block: calc((1lh - 44px) / 2);
     justify-content: flex-end; padding: 0 var(--space-2) var(--space-1);
   }
   .picker-item-row.with-actions .picker-item-extra .btn { min-height: 40px; }
-  .readiness-detail { display: none; }
+  .readiness-check { flex-wrap: wrap; }
+  .readiness-detail { flex-basis: 100%; padding-left: 22px; margin-left: 0; font-size: var(--text-xs); }
   .composer-meta > .btn, .session-actions-btn, .session-filter-btn, .sheet-back {
     min-height: 44px;
   }

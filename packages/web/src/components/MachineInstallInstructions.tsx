@@ -76,6 +76,19 @@ export function MachineInstallInstructions({ onEnrolled }: { onEnrolled?: (nodeI
     if (copyTimer.current) clearTimeout(copyTimer.current);
     copyTimer.current = setTimeout(() => setCopied(null), 1500);
   };
+  const shareCommand = async (command: string) => {
+    const text = `Run this on your Mac or Linux computer to connect it to Bivy:\n\n${command}`;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: "Connect a machine to Bivy", text });
+        return;
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
+      }
+    }
+    const mailto = `mailto:?subject=${encodeURIComponent("Connect a machine to Bivy")}&body=${encodeURIComponent(text)}`;
+    window.location.href = mailto;
+  };
   const renew = () => {
     request.current = null;
     setClaim(null);
@@ -95,6 +108,11 @@ export function MachineInstallInstructions({ onEnrolled }: { onEnrolled?: (nodeI
             <code tabIndex={0} aria-label="One-time install command">{claim.command}</code>
             <button type="button" className={`btn sm ghost icon-only${copied === "claim" ? " is-copied" : ""}`} onClick={() => void copyCommand(claim.command!, "claim")} aria-label={copied === "claim" ? "Install command copied" : "Copy install command"} title={copied === "claim" ? "Copied" : "Copy install command"}>
               {copied === "claim" ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
+            </button>
+          </div>
+          <div className="row-actions">
+            <button type="button" className="btn sm ghost" onClick={() => void shareCommand(claim.command!)}>
+              Send to another device
             </button>
           </div>
           <p className="muted">Single-use · expires in 10 minutes. Paste only on a machine you trust. No second Bivy sign-in required.</p>

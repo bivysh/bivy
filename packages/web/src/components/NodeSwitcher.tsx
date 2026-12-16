@@ -87,32 +87,35 @@ export function NodeSwitcher() {
   const isPicked = (row: CloudDestination) => draftRunner
     ? row.config.id === draftRunner.id
     : Boolean(row.nodeId) && row.nodeId === currentNodeId;
+  const locked = Boolean(activeSessionId);
+  const pickMachine = (nodeId: string) => {
+    setOpen(false);
+    if (locked) controller.newSession();
+    controller.switchNode(nodeId);
+  };
   const pickCloud = (row: CloudDestination) => {
     setOpen(false);
     // Someone who runs on Bivy Cloud keeps their sign-ins with the account.
     rememberRunPlace("cloud");
+    if (locked) controller.newSession();
     // An existing computer wakes when this device connects to it; a new one
     // starts now, so it boots while the first message is typed. A runner is
     // started by the first message, so picking it costs nothing.
     if (row.nodeId) controller.switchNode(row.nodeId);
     else controller.pickDraftEphemeralRunner(row.config, { warm: !row.runner });
   };
-  // A draft may choose its node. Once the session exists, its owning node is
-  // immutable: this control becomes a label rather than a global node switcher.
-  const locked = Boolean(activeSessionId);
 
   return (
     <div className="node-switcher" ref={ref}>
       <button
-        className={`node-switcher-btn${locked ? " locked" : ""}`}
+        className="node-switcher-btn"
         onClick={(e) => {
           e.stopPropagation();
-          if (locked) return;
           if (nodes.length === 0) void controller.refreshNodes();
           setOpen((v) => !v);
         }}
-        aria-haspopup={locked ? undefined : "menu"}
-        aria-expanded={locked ? undefined : open}
+        aria-haspopup="menu"
+        aria-expanded={open}
         aria-label={locked ? `Runs on ${label}` : undefined}
       >
         {/* Online/offline/reconnecting is otherwise color/shape-only (a 9px
@@ -122,10 +125,15 @@ export function NodeSwitcher() {
           ? <><Spinner size="xs" /><span className="sr-only">Reconnecting — </span></>
           : <StatusDot status={presence === "online" ? "online" : "idle"} label={noMachine ? "No machine selected — " : `${PRESENCE[presence].label} — `} />}
         <span className="node-switcher-name">{label}</span>
-        {!locked && <span className="node-switcher-caret">▾</span>}
+        <span className="node-switcher-caret">▾</span>
       </button>
-      {open && !locked && (
+      {open && (
         <div className="menu node-menu" role="menu">
+          {locked && (
+            <div className="node-menu-status">
+              This session runs on {label}. Pick another machine to start a new session there.
+            </div>
+          )}
           {reconnecting && (
             <div className="node-menu-status" role="status">
               <Spinner size="xs" />
@@ -139,10 +147,7 @@ export function NodeSwitcher() {
               <button
                 className={`menu-item node-menu-item${n.id === currentNodeId ? " active" : ""}`}
                 role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  controller.switchNode(n.id);
-                }}
+                onClick={() => pickMachine(n.id)}
               >
                 <StatusDot status={n.online ? "online" : "idle"} label={`${n.online ? "Online" : "Offline"} — `} />
                 <span className="node-menu-name">{n.name || n.id}</span>
@@ -158,10 +163,7 @@ export function NodeSwitcher() {
                   <button
                     className={`menu-item node-menu-item${n.id === currentNodeId ? " active" : ""}`}
                     role="menuitem"
-                    onClick={() => {
-                      setOpen(false);
-                      controller.switchNode(n.id);
-                    }}
+                    onClick={() => pickMachine(n.id)}
                   >
                     <StatusDot status={n.online ? "online" : "idle"} label={`${n.online ? "Online" : "Offline"} — `} />
                     <span className="node-menu-name">{n.name || n.id}</span>
