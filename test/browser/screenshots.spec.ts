@@ -79,13 +79,12 @@ const fixtures = {
 } as const;
 
 test.beforeEach(async ({ page }) => {
-  const [tokens, styles, cleanup] = await Promise.all([
+  const [tokens, styles] = await Promise.all([
     readFile(new URL("packages/ui/tokens.css", ROOT), "utf8"),
     readFile(new URL("packages/web/src/styles.css", ROOT), "utf8"),
-    readFile(new URL("packages/web/src/ux-cleanup.css", ROOT), "utf8"),
   ]);
   await page.setContent("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Bivy UX fixture</title></head><body></body></html>");
-  await page.addStyleTag({ content: `${tokens}\n${styles}\n${cleanup}\nhtml,body{margin:0;width:100%;height:100%;overflow:hidden}.review-fixture{min-height:100%}` });
+  await page.addStyleTag({ content: `${tokens}\n${styles}\nhtml,body{margin:0;width:100%;height:100%;overflow:hidden}.review-fixture{min-height:100%}` });
 });
 
 async function assertNamedControls(page: Page) {

@@ -47,7 +47,6 @@ for (const theme of themes) {
         import ReactDOM from '/node_modules/.vite-pwa-update-${process.pid}/deps/react-dom_client.js';
         import '/@fs/${path.resolve("packages/ui/tokens.css")}';
         import '/src/styles.css';
-        import '/src/ux-cleanup.css';
         import '/src/pwa-lifecycle.css';
         import { UpdatePrompt } from '/src/components/UpdatePrompt.tsx';
         import { initPwa } from '/src/pwa.ts';

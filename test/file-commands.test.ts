@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { MAX_DOWNLOAD_BYTES, createFileCommands, downloadWorkspaceFile, listWorkspaceDir, readWorkspaceFile, searchWorkspace } from "../src/controllers/file-commands.js";
+import { MAX_DOWNLOAD_BYTES, createFileCommands, downloadWorkspaceFile, listWorkspaceDir, readWorkspaceFile, searchWorkspace, writeWorkspaceFile } from "../src/controllers/file-commands.js";
 
 function repo(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bivy-files-"));
@@ -92,4 +92,23 @@ test("search finds files and folders by name, uncommitted ones too, and skips ig
   fs.writeFileSync(path.join(outside, "notes-secret.md"), "s");
   fs.symlinkSync(outside, path.join(plain, "out"));
   assert.deepEqual((await searchWorkspace(plain, "notes")).entries, [{ path: "docs/notes.md", type: "file" }]);
+});
+
+test("writing updates an existing workspace text file and refuses symlinks, traversal, or binary content", async () => {
+  const root = repo();
+  const updated = await writeWorkspaceFile(root, "src/a.ts", "export const a = 42;\n");
+  assert.equal(updated.kind, "text");
+  assert.equal(updated.kind === "text" && updated.content, "export const a = 42;\n");
+  assert.equal(fs.readFileSync(path.join(root, "src", "a.ts"), "utf8"), "export const a = 42;\n");
+
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "bivy-write-outside-"));
+  fs.writeFileSync(path.join(outside, "secret.txt"), "keep");
+  fs.symlinkSync(path.join(outside, "secret.txt"), path.join(root, "link.txt"));
+  fs.symlinkSync(path.join(root, "README.md"), path.join(root, "local-link.md"));
+
+  await assert.rejects(writeWorkspaceFile(root, "../secret.txt", "x"), /outside/);
+  await assert.rejects(writeWorkspaceFile(root, "link.txt", "x"), /outside|Symbolic links/);
+  await assert.rejects(writeWorkspaceFile(root, "local-link.md", "x"), /Symbolic links/);
+  await assert.rejects(writeWorkspaceFile(root, "src/a.ts", "bad\0binary"), /Binary/);
+  assert.equal(fs.readFileSync(path.join(outside, "secret.txt"), "utf8"), "keep");
 });

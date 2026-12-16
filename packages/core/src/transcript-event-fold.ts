@@ -275,7 +275,12 @@ export function foldTranscriptEvent(input: TranscriptFoldValue, event: ServerEve
     }
     case "message_update": case "message_boundary": case "message_end": {
       const msg = (event as any).message; if (msg?.role !== "assistant") return { handled: true, value: input, commands: [] };
-      const text = contentToText(msg.content).trim(); if (text) value.draft.pendingText = text;
+      const rawDelta = kind === "message_update" && typeof (event as any).textDelta === "string" ? (event as any).textDelta as string : null;
+      const deltaBase = typeof (event as any).textDeltaBase === "number" ? (event as any).textDeltaBase as number : null;
+      const text = rawDelta !== null
+        ? (deltaBase === null || deltaBase === value.draft.pendingText.length ? value.draft.pendingText + rawDelta : "")
+        : contentToText(msg.content).trim();
+      if (text) value.draft.pendingText = text;
       const thinking = resolveThinking(event, contentThinking(msg.content).trim(), value.draft); if (thinking && !text) value.draft.sawThinking = true;
       const finalize = kind === "message_end" || kind === "message_boundary";
       if (finalize) { commitThinking(value); commitProse(value, now); value.draft.finalized = true; }

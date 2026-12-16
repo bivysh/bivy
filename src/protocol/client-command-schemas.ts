@@ -17,6 +17,7 @@ export const CLIENT_COMMAND_SCHEMAS: Readonly<Record<string, TSchema>> = {
   "artifacts.list": Type.Object(request),
   "files.list": Type.Object({ ...request, ...session, path: Type.Optional(Type.String({ maxLength: 4096 })) }),
   "files.read": Type.Object({ ...request, ...session, path: Type.String({ minLength: 1, maxLength: 4096 }) }),
+  "files.write": Type.Object({ ...request, ...session, path: Type.String({ minLength: 1, maxLength: 4096 }), content: Type.String({ maxLength: 1024 * 1024 }) }),
   "files.download": Type.Object({ ...request, ...session, path: Type.String({ minLength: 1, maxLength: 4096 }) }),
   "files.search": Type.Object({ ...request, ...session, query: Type.String({ maxLength: 512 }) }),
   "plugins.remove": Type.Object({ ...request, id: Type.String({ minLength: 2, maxLength: 48 }) }),

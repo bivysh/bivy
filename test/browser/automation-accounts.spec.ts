@@ -52,7 +52,6 @@ async function fixture(page: Page, theme: string, empty = false, trigger = "sche
     import { controller } from '/src/store/controller.ts';
     import '/@fs/${path.resolve("packages/ui/tokens.css")}';
     import '/src/styles.css';
-    import '/src/ux-cleanup.css';
     controller.direct = false;
     controller.local.s = 'test';
     controller.local.cp = ${JSON.stringify(origin)};

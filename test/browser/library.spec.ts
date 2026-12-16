@@ -21,7 +21,6 @@ async function mount(page: import("@playwright/test").Page, theme: string) {
     import { controller } from '/src/store/controller.ts';
     import '/@fs/${path.resolve("packages/ui/tokens.css")}';
     import '/src/styles.css';
-    import '/src/ux-cleanup.css';
     controller.store.setStatus('online');
     controller.direct = false; // an account client, with several machines
     controller.store.setNodes([{id:'n1',name:'Mac mini',online:true},{id:'n2',name:'Build server',online:true},{id:'n3',name:'Laptop',online:true}]);

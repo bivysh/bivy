@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Petter André Sjulstad
 import { createCipheriv, randomBytes } from "node:crypto";
+import { gzipSync } from "node:zlib";
 
 // A logical event is immutable while clients pull its pages. Pages are encoded
 // independently, so neither history nor an individual attachment must fit in a
@@ -16,7 +17,11 @@ export class EventTransferStore {
   private entries = new Map<string, { body: Buffer; expires: number; deadline: number; key: string; iv: string }>();
   private bytes = 0;
   private timer?: ReturnType<typeof setTimeout>;
-  constructor(private now: () => number = Date.now, private inlineBytes = INLINE_EVENT_BYTES) {}
+  constructor(
+    private now: () => number = Date.now,
+    private inlineBytes = INLINE_EVENT_BYTES,
+    private compress = true,
+  ) {}
 
   private prune(): void {
     for (const [id, entry] of this.entries) if (entry.expires <= this.now()) {
@@ -26,15 +31,24 @@ export class EventTransferStore {
   }
 
   offer(event: unknown, serialized?: string): Record<string, unknown> | null {
-    const body = Buffer.from(serialized ?? JSON.stringify(event));
-    if (body.length <= this.inlineBytes) return null;
+    const raw = Buffer.from(serialized ?? JSON.stringify(event));
+    if (raw.length <= this.inlineBytes) return null;
     const source = event as Record<string, unknown>;
     const context = { sessionId: source.sessionId, requestId: source.requestId };
     this.prune();
-    if (body.length + 16 > MAX_TRANSFER_BYTES) return {
+    if (raw.length + 16 > MAX_TRANSFER_BYTES) return {
       type: "session.error", ...context, code: "delivery_too_large",
       error: "This response exceeds the machine's 64 MiB delivery limit. The original data is retained on the machine.",
     };
+    let body: Buffer = raw;
+    let encoding: "gzip" | undefined;
+    if (this.compress) {
+      const compressed = gzipSync(raw, { level: 6 });
+      if (compressed.length < raw.length) {
+        body = compressed;
+        encoding = "gzip";
+      }
+    }
     // Retain only authenticated ciphertext. This is response encryption, not
     // a password digest or a second durable copy of credential-bearing events.
     if (this.bytes + body.length + 16 > MAX_STORED_BYTES || this.entries.size >= 16) return {
@@ -57,7 +71,10 @@ export class EventTransferStore {
     // transfer before the reducer sees this compatibility envelope.
     return { type: "session.notice", ...context, code: "transfer_required",
       message: "Update the Bivy app to load this large response.",
-      transfer: { id, bytes: sealed.length, key: key.toString("hex"), iv: iv.toString("hex"), pageBytes: TRANSFER_PAGE_BYTES } };
+      transfer: {
+        id, bytes: sealed.length, key: key.toString("hex"), iv: iv.toString("hex"), pageBytes: TRANSFER_PAGE_BYTES,
+        ...(encoding ? { encoding } : {}),
+      } };
   }
 
   read(command: Record<string, unknown>): Record<string, unknown> {

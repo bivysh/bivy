@@ -10,7 +10,6 @@ for (const theme of themes) {
       import { PreviewPeek } from '/src/components/PreviewPeek.tsx';
       import '/@fs/${path.resolve("packages/ui/tokens.css")}';
       import '/src/styles.css';
-      import '/src/ux-cleanup.css';
       const root = createRoot(document.getElementById('root'));
       root.render(React.createElement(PreviewPeek, {
         url: location.origin + '/preview-content', name: 'Website and invoice editor', sessionId: 's',

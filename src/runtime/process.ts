@@ -551,7 +551,7 @@ class ProcessSession implements RuntimeSession {
       this.emit({ type: "session.error", error: preflightError });
       this.emit({ type: "message_end", message });
       this.emit({ type: "turn_end" });
-      this.emit({ type: "agent_end", code: 1, signal: null });
+      this.emit({ type: "agent_end", code: 1, signal: null, error: preflightError });
       return;
     }
     // The agent enforces its own containment via its native sandbox (Codex
@@ -586,6 +586,13 @@ class ProcessSession implements RuntimeSession {
     const parser: CliParser | undefined = this.runtimeOptions.parserFactory?.();
     let lineBuf = "";
     let messagesPushed = false;
+    // Capture any structured/parser session.error so agent_end carries `error`
+    // (and optional condition/resetsAt hints) for every ProcessRuntime CLI agent.
+    // The daemon's post-turn recovery (planReroute, planResume, detectSessionLimit)
+    // inspects agent_end.error so usage limits auto-resume or offer retry-at-reset.
+    let turnError: string | undefined;
+    let turnCondition: string | undefined;
+    let turnResetsAt: string | undefined;
     // Emit a batch of parser events; the moment the turn ends (agent_end), sync
     // the parser's transcript into this.messages so getMessages() is correct as
     // soon as agent_end fires — the parser emits agent_end during stdout parsing
@@ -614,6 +621,22 @@ class ProcessSession implements RuntimeSession {
       }
       for (const event of events) {
         if (this.steeringAbort && (event.type === "turn_end" || event.type === "agent_end" || event.type === "session.error" || event.type === "message_end")) continue;
+        if (event.type === "session.error") {
+          const ev = event as Record<string, unknown>;
+          if (typeof ev.error === "string" && ev.error.trim()) turnError = ev.error.trim();
+          if (typeof ev.condition === "string" && ev.condition.trim()) turnCondition = ev.condition.trim();
+          if (typeof ev.resetsAt === "string" && ev.resetsAt.trim()) turnResetsAt = ev.resetsAt.trim();
+        }
+        if (event.type === "agent_end" && turnError) {
+          const ev = event as Record<string, unknown>;
+          this.emit({
+            ...event,
+            ...(typeof ev.error === "string" && ev.error.trim() ? {} : { error: turnError }),
+            ...(turnCondition && !ev.condition ? { condition: turnCondition } : {}),
+            ...(turnResetsAt && !ev.resetsAt ? { resetsAt: turnResetsAt } : {}),
+          });
+          continue;
+        }
         this.emit(event);
       }
     };
@@ -683,7 +706,7 @@ class ProcessSession implements RuntimeSession {
           const msg = err instanceof Error ? err.message : String(err);
           this.emit({ type: "session.error", error: msg });
           this.emit({ type: "turn_end" });
-          this.emit({ type: "agent_end", code: 1, signal: null });
+          this.emit({ type: "agent_end", code: 1, signal: null, error: msg });
         });
         return;
       }
@@ -715,7 +738,7 @@ class ProcessSession implements RuntimeSession {
       if (!startedMessage) this.emit({ type: "message_start", message: { role: "assistant", content: "" } });
       this.emit({ type: "message_end", message });
       this.emit({ type: "turn_end" });
-      this.emit({ type: "agent_end", code, signal });
+      this.emit({ type: "agent_end", code, signal, ...(failed && message.errorMessage ? { error: message.errorMessage } : {}) });
     });
 
     if (this.runtimeOptions.promptMode !== "argv") {
