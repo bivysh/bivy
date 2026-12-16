@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Petter André Sjulstad
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ImageViewer } from "./ImageViewer.js";
-import type { AppState, PromptAttachment, SlashCommand } from "@bivy/core";
-import { isSlashInput, parseSlash, matchSlashCommands, pendingCommandArguments, resolveSlash, skillPrompt } from "@bivy/core";
+import type { AppState, ApprovalRequest, PromptAttachment, SlashCommand } from "@bivy/core";
+import { formatApproval, isSlashInput, parseSlash, matchSlashCommands, pendingCommandArguments, resolveSlash, skillPrompt } from "@bivy/core";
 import { useModalEscape } from "../modalStack.js";
 import { modelSelectionAvailable } from "../modelSelection.js";
 import { RepoPicker, AgentPicker, ModelPicker, SandboxPicker, ActionsPicker } from "./Pickers.js";
@@ -17,6 +17,16 @@ import { runtimeEnforcesProtection, SANDBOX_TIERS } from "./sandboxTiers.js";
 import { Spinner } from "./Spinner.js";
 import { CloseIcon, FileIcon, ImageIcon, ShieldIcon } from "./UiIcons.js";
 import { Dictation, dictationEngine, NO_DICTATION, type DictationEngine } from "./Dictation.js";
+import { StatusDot } from "./StatusDot.js";
+import { base64ToBlobUrl } from "../attachmentUrl.js";
+import {
+  getSpeechPreferences,
+  markdownToConciseSpeech,
+  parseVoiceApprovalCommand,
+  setSpeechPreferences,
+  speechSynthesisSupported,
+  speechToneInstructions,
+} from "../speech.js";
 import { controller } from "../store/useStore.js";
 import { clearComposerDraft, composerDraftKey, holdComposerAttachments, restoreComposerDraft, writeComposerDraft, type PendingAttachmentMetadata } from "../composerDraft.js";
 import { setComposerLifecycle } from "../pwaLifecycle.js";
@@ -167,6 +177,8 @@ export function Composer({
   disabled,
   disabledHint,
   working,
+  pendingApproval,
+  onResolveApproval,
   onSend,
   onAbort,
   onError,
@@ -175,6 +187,8 @@ export function Composer({
   disabled: boolean;
   disabledHint?: string;
   working: boolean;
+  pendingApproval?: ApprovalRequest;
+  onResolveApproval?: (id: string, approved: boolean) => void;
   onSend: (text: string, attachments?: PromptAttachment[]) => void;
   onAbort: () => void;
   onError?: (message: string) => void;
@@ -190,6 +204,15 @@ export function Composer({
   const [menuDismissed, setMenuDismissed] = useState(false);
   const [caret, setCaret] = useState(0);
   const [recording, setRecording] = useState<null | DictationEngine>(null);
+  const [handsFreeActive, setHandsFreeActive] = useState(false);
+  const [readingReply, setReadingReply] = useState(false);
+  const handsFreeRef = useRef(false);
+  handsFreeRef.current = handsFreeActive;
+  const stopSpeechRef = useRef<(() => void) | null>(null);
+  const speechGenRef = useRef(0);
+  const wasWorkingRef = useRef(working);
+  const lastSpokenEntryRef = useRef<string | null>(null);
+  const lastAnnouncedApprovalRef = useRef<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stopTimedOut, setStopTimedOut] = useState(false);
@@ -433,19 +456,122 @@ export function Composer({
   useEffect(() => {
     if (!disabled && !state.settings.sttConfig) controller.getSttConfig();
   }, [disabled, state.settings.sttConfig]);
-  // Pick the transcription engine (see dictationEngine); only error when
-  // neither the node nor the browser can dictate.
-  function startRecording() {
+  const stopHandsFreeSpeech = () => {
+    speechGenRef.current += 1;
+    stopSpeechRef.current?.();
+    stopSpeechRef.current = null;
+    setReadingReply(false);
+  };
+
+  useEffect(() => () => { stopHandsFreeSpeech(); }, []);
+
+  const speakHandsFree = (spoken: string, onDone?: () => void) => {
+    stopHandsFreeSpeech();
+    const trimmed = spoken.trim();
+    if (!trimmed) { onDone?.(); return; }
+    const prefs = getSpeechPreferences();
+    const gen = ++speechGenRef.current;
+    setReadingReply(true);
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      stopSpeechRef.current = null;
+      setReadingReply(false);
+      if (speechGenRef.current === gen) onDone?.();
+    };
+    if (prefs.reader === "openai") {
+      let audio: HTMLAudioElement | null = null;
+      let blobUrl: string | null = null;
+      stopSpeechRef.current = () => {
+        if (audio) { audio.pause(); audio = null; }
+        if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
+      };
+      void controller.synthesize(trimmed, prefs.openaiVoice, speechToneInstructions(prefs.tone))
+        .then((res) => {
+          if (speechGenRef.current !== gen) return;
+          blobUrl = base64ToBlobUrl(res.audio, res.mimeType);
+          if (!blobUrl) { finish(); return; }
+          audio = new Audio(blobUrl);
+          audio.onended = () => { if (blobUrl) URL.revokeObjectURL(blobUrl); finish(); };
+          audio.onerror = () => { if (blobUrl) URL.revokeObjectURL(blobUrl); finish(); };
+          return audio.play().catch(() => finish());
+        })
+        .catch(() => finish());
+      return;
+    }
+    if (!speechSynthesisSupported()) { finish(); return; }
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const utter = new SpeechSynthesisUtterance(trimmed);
+    utter.rate = prefs.rate;
+    if (prefs.browserVoice) {
+      utter.voice = synth.getVoices().find((v) => v.voiceURI === prefs.browserVoice || v.name === prefs.browserVoice) ?? null;
+    }
+    utter.onend = finish;
+    utter.onerror = finish;
+    stopSpeechRef.current = () => { synth.cancel(); };
+    synth.speak(utter);
+  };
+
+  const openMic = () => {
     if (disabled) return;
     const engine = dictationEngine(state.settings.sttConfig);
     if (engine) setRecording(engine);
     else onError?.(NO_DICTATION);
+  };
+
+  // Pick the transcription engine (see dictationEngine); only error when
+  // neither the node nor the browser can dictate.
+  function startRecording() {
+    if (disabled) return;
+    stopHandsFreeSpeech();
+    if (getSpeechPreferences().handsFree) setHandsFreeActive(true);
+    openMic();
+  }
+
+  function exitHandsFree() {
+    setHandsFreeActive(false);
+    setRecording(null);
+    stopHandsFreeSpeech();
+  }
+
+  function toggleHandsFreeFromBar() {
+    const next = !handsFreeActive;
+    setHandsFreeActive(next);
+    const prefs = getSpeechPreferences();
+    setSpeechPreferences({ ...prefs, handsFree: next });
+    if (!next) stopHandsFreeSpeech();
   }
 
   // Drop the transcript into the composer at the caret (or append), then refocus.
+  // In Hands-Free mode, resolve pending voice approvals or auto-send immediately.
   function insertTranscript(transcript: string) {
     const clean = transcript.trim();
     if (!clean) return;
+    if (handsFreeRef.current) {
+      const prefs = getSpeechPreferences();
+      if (pendingApproval && prefs.voiceApprovals) {
+        const decision = parseVoiceApprovalCommand(clean);
+        if (decision === "approve") {
+          const formatted = formatApproval(pendingApproval);
+          if (formatted.severity === "critical") {
+            speakHandsFree("That action is marked critical. Please confirm it on screen.");
+            return;
+          }
+          onResolveApproval?.(pendingApproval.id, true);
+          speakHandsFree("Approved.");
+          return;
+        }
+        if (decision === "deny") {
+          onResolveApproval?.(pendingApproval.id, false);
+          speakHandsFree("Denied.");
+          return;
+        }
+      }
+      onSend(clean);
+      return;
+    }
     setText((prev) => {
       const needsSpace = prev && !/\s$/.test(prev);
       return `${prev}${needsSpace ? " " : ""}${clean}`;
@@ -455,6 +581,44 @@ export function Composer({
       taRef.current?.focus();
     });
   }
+
+  // Hands-Free loop: when an assistant turn finishes, read a concise summary
+  // aloud (if enabled) and automatically re-open the mic for the next command.
+  useEffect(() => {
+    const prevWorking = wasWorkingRef.current;
+    wasWorkingRef.current = working;
+    if (!handsFreeActive || disabled || working || !prevWorking) return;
+    const latest = [...state.activeSession.transcript].reverse().find(
+      (entry) => entry.role === "assistant" && !entry.tool && entry.text?.trim(),
+    );
+    if (!latest || latest.id === lastSpokenEntryRef.current) return;
+    lastSpokenEntryRef.current = latest.id;
+    const prefs = getSpeechPreferences();
+    const resumeMic = () => { if (handsFreeRef.current && !disabled) openMic(); };
+    if (prefs.autoReadReplies) {
+      const summary = markdownToConciseSpeech(latest.text);
+      if (summary) { speakHandsFree(summary, resumeMic); return; }
+    }
+    resumeMic();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [working, handsFreeActive, disabled, state.activeSession.transcript]);
+
+  // Hands-Free approval announcement: read non-critical approvals and listen for Approve / Deny.
+  useEffect(() => {
+    if (!handsFreeActive || disabled || !pendingApproval) return;
+    if (lastAnnouncedApprovalRef.current === pendingApproval.id) return;
+    lastAnnouncedApprovalRef.current = pendingApproval.id;
+    if (!getSpeechPreferences().voiceApprovals) return;
+    const formatted = formatApproval(pendingApproval);
+    if (formatted.severity === "critical") {
+      speakHandsFree("Critical approval requested. Please check your screen.");
+      return;
+    }
+    speakHandsFree(`Approval needed: ${formatted.title}. Say approve or deny.`, () => {
+      if (handsFreeRef.current && !disabled) openMic();
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handsFreeActive, disabled, pendingApproval]);
 
   // The slash-command autocomplete list, shown while the user is still typing
   // the command word (no space yet) and hasn't dismissed it with Escape.
@@ -900,8 +1064,49 @@ export function Composer({
               })}
             </div>
           )}
+          {handsFreeActive && (
+            <div className="hands-free-strip" role="status" aria-live="polite">
+              <span className="hands-free-label">
+                <StatusDot status={readingReply || working || Boolean(recording) ? "working" : "online"} />
+                <span>
+                  {readingReply
+                    ? "Hands-free · Reading summary…"
+                    : pendingApproval
+                      ? "Hands-free · Say Approve or Deny"
+                      : working
+                        ? "Hands-free · Agent working…"
+                        : recording
+                          ? "Hands-free · Auto-sends after pause"
+                          : "Hands-free · Ready"}
+                </span>
+              </span>
+              <span className="hands-free-actions">
+                {readingReply && (
+                  <button type="button" className="btn sm ghost" onClick={() => { stopHandsFreeSpeech(); if (!disabled) openMic(); }}>
+                    Skip
+                  </button>
+                )}
+                {!recording && !readingReply && !working && !disabled && (
+                  <button type="button" className="btn sm" onClick={openMic}>
+                    Listen
+                  </button>
+                )}
+                <button type="button" className="btn sm ghost" onClick={exitHandsFree}>
+                  Exit
+                </button>
+              </span>
+            </div>
+          )}
           {recording && (
-            <Dictation engine={recording} onResult={insertTranscript} onCancel={() => setRecording(null)} onError={(m) => onError?.(m)} />
+            <Dictation
+              engine={recording}
+              autoStopOnSilence={handsFreeActive}
+              handsFree={handsFreeActive}
+              onToggleHandsFree={toggleHandsFreeFromBar}
+              onResult={insertTranscript}
+              onCancel={() => setRecording(null)}
+              onError={(m) => onError?.(m)}
+            />
           )}
           <textarea
             ref={taRef}

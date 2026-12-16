@@ -1388,6 +1388,8 @@ export function App() {
                     : "Connecting…"
               }
               working={state.activeSession.working}
+              pendingApproval={activeApprovals[0]}
+              onResolveApproval={(id, ok) => controller.resolveApproval(id, ok)}
               onSend={(text, attachments) => {
                 if (state.connection.status !== "online") markPromptQueued();
                 setTurnActive(true); // close the pre-`working` update-activation race
