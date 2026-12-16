@@ -115,7 +115,7 @@ export function SessionChangesSheet({
   onComposerFilled?: () => void;
 }) {
   const [mode, setMode] = useState<DiffMode>("unified");
-  const [scope, setScope] = useState<"all" | "turns">("all");
+  const [scope, setScope] = useState<"turns" | "all">("turns");
   const [undoing, setUndoing] = useState(false);
   const [notes, setNotes] = useState<DiffLineNote[]>([]);
   const nextNoteId = useRef(1);
@@ -219,8 +219,8 @@ export function SessionChangesSheet({
           <span className="session-changes-toolbar-meta">
             {history.length > 1 ? (
               <div className="segmented" role="group" aria-label="Change scope">
-                <button type="button" className="seg-btn" aria-pressed={scope === "all"} onClick={() => setScope("all")}>All changes</button>
                 <button type="button" className="seg-btn" aria-pressed={scope === "turns"} onClick={() => setScope("turns")}>By turn ({history.length})</button>
+                <button type="button" className="seg-btn" aria-pressed={scope === "all"} onClick={() => setScope("all")}>All changes</button>
               </div>
             ) : (
               <span>Latest turn</span>
