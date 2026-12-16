@@ -578,7 +578,7 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 .session-more:hover { color: var(--ink); border-color: var(--line-strong); }
 
 /* ---- Chat ---- */
-.chat-wrap { flex: 1; min-height: 0; position: relative; display: flex; isolation: isolate; }
+.chat-wrap { flex: 1; min-height: 0; position: relative; display: flex; }
 /* overflow-x:hidden is a deliberate backstop (see the .msg comment below): it
    doesn't affect nested scrollers like pre/table/diff-viewer, which keep their
    own overflow-x:auto, but it stops any future unwrapped element from turning
@@ -595,8 +595,7 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
    triggers compositor tile eviction where upper lines of long messages blank
    out mid-scroll. Flex layout lives on `.chat-inner` instead. */
 .chat {
-  flex: 1; min-height: 0; display: block; position: relative; z-index: var(--z-base);
-  background: var(--bg);
+  flex: 1; min-height: 0; display: block;
   overflow-y: auto; overflow-x: hidden; overflow-anchor: none; overscroll-behavior-y: contain;
 }
 /* Inner content box (what actually grows). min-height:100% so a short transcript
@@ -621,7 +620,7 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 /* Floating over the transcript once the reader scrolls up: back to the prompt
    being answered, or down to the latest line. */
 .chat-jumps {
-  position: absolute; left: 0; right: 0; bottom: var(--space-4); z-index: calc(var(--z-base) + 1);
+  position: absolute; left: 0; right: 0; bottom: var(--space-4); z-index: var(--z-sticky);
   display: flex; justify-content: center; gap: var(--space-2); pointer-events: none;
 }
 .chat-jumps > * { pointer-events: auto; }
