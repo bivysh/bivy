@@ -27,6 +27,7 @@ export function ConnectAI({ state, place, startError, onRetry, onDone, onUseOwn,
   onUseOwn: () => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [openMode, setOpenMode] = useState<"key" | "oauth">("key");
   const [addingOwn, setAddingOwn] = useState(false);
   const nodeId = state.connection.currentNodeId;
   const online = signInMachineOnline(state.connection, controller.direct);
@@ -46,6 +47,7 @@ export function ConnectAI({ state, place, startError, onRetry, onDone, onUseOwn,
 
   const signIn = (provider: string) => {
     setOpen(provider);
+    setOpenMode("oauth");
     controller.startOauth(provider, undefined, signInSync(nodeId, place));
   };
   const finish = () => {
@@ -108,7 +110,17 @@ export function ConnectAI({ state, place, startError, onRetry, onDone, onUseOwn,
                 {done
                   ? <span className="ai-account-ok">✓ Connected</span>
                   : <span className="ai-account-actions">
-                      <button type="button" className="btn sm ghost" disabled={!online} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : account.provider)}>
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        disabled={!online}
+                        aria-expanded={expanded && openMode === "key"}
+                        onClick={() => {
+                          if (expanded && openMode === "key") { setOpen(null); return; }
+                          setOpen(account.provider);
+                          setOpenMode("key");
+                        }}
+                      >
                         API key
                       </button>
                       <button type="button" className="btn sm primary" disabled={!online} onClick={() => signIn(account.provider)}>
@@ -117,21 +129,27 @@ export function ConnectAI({ state, place, startError, onRetry, onDone, onUseOwn,
                     </span>}
               </div>
               {expanded && (
-                <ProviderConnectForm
-                  state={state}
-                  providerId={account.provider}
-                  apiKeyProvider={modelAuthApiKeyProvider(account.provider) !== account.provider ? modelAuthApiKeyProvider(account.provider) : undefined}
-                  keyOnly
-                />
+                openMode === "oauth" && state.presentation.oauth?.provider !== account.provider ? (
+                  <p className="card-sub get-started-scan" role="status">
+                    <Spinner size="xs" /> Starting {account.name} sign-in…
+                  </p>
+                ) : (
+                  <ProviderConnectForm
+                    state={state}
+                    providerId={account.provider}
+                    apiKeyProvider={modelAuthApiKeyProvider(account.provider) !== account.provider ? modelAuthApiKeyProvider(account.provider) : undefined}
+                    keyOnly={openMode === "key"}
+                  />
+                )
               )}
             </li>
           );
         })}
       </ul>
 
-      {((online && deferrable) || cloud) && (
+      {(deferrable || cloud) && (
         <div className="get-started-actions">
-          {online && deferrable && <button type="button" className="btn sm ghost" onClick={finish}>Set up later</button>}
+          {deferrable && <button type="button" className="btn sm ghost" onClick={finish}>Set up later</button>}
           {cloud && <button type="button" className="btn sm ghost" onClick={() => { onUseOwn(); setAddingOwn(true); }}>Use my own computer instead</button>}
         </div>
       )}

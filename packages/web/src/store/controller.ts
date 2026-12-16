@@ -1443,7 +1443,9 @@ export class AppController {
       // cached sessions and a machine that never answers.
       if (error instanceof SessionEndedError && !this.sessionEnded) {
         this.sessionEnded = true;
-        void this.signOut();
+        void this.signOut().finally(() => {
+          this.store.setError("Your Bivy sign-in expired — sign in again to continue.");
+        });
       }
       /* otherwise non-fatal; header just shows the current node */
     }

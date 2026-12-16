@@ -1182,6 +1182,18 @@ function NodesPanel({ state }: { state: AppState }) {
     }
   };
 
+  const savePatch = (patch: Partial<NodeSettings>) => {
+    if (!form) return;
+    setForm({ ...form, ...patch });
+    setSaveErr(null);
+    void controller.setNodeSettings(patch).then(() => {
+      setSavedMsg("Saved");
+      setTimeout(() => setSavedMsg(null), 1500);
+    }, (e) => {
+      setSaveErr(String((e as Error)?.message || e));
+    });
+  };
+
   const recentNodeClaims = nodeClaims.filter((claim) => claim.id !== nodeClaim?.id).slice(0, 5);
 
   const resetIssuePrompt = () => {
@@ -1442,7 +1454,7 @@ function NodesPanel({ state }: { state: AppState }) {
                   type="button"
                   className="selectable"
                   aria-pressed={form.sessionResumeMode === o.id}
-                  onClick={() => setForm({ ...form, sessionResumeMode: o.id })}
+                  onClick={() => savePatch({ sessionResumeMode: o.id })}
                   title={o.hint}
                 >
                   {o.label}
@@ -1471,7 +1483,7 @@ function NodesPanel({ state }: { state: AppState }) {
               </div>
               <Toggle
                 checked={form.autoAttachToolImages}
-                onChange={(v) => setForm({ ...form, autoAttachToolImages: v })}
+                onChange={(v) => savePatch({ autoAttachToolImages: v })}
                 label="Enable auto-attach for tool images"
               />
             </div>
@@ -1492,7 +1504,7 @@ function NodesPanel({ state }: { state: AppState }) {
               </div>
               <Toggle
                 checked={form.appScreenshots === true}
-                onChange={(v) => setForm({ ...form, appScreenshots: v })}
+                onChange={(v) => savePatch({ appScreenshots: v })}
                 label="Let agents screenshot their app previews"
               />
             </div>
@@ -1513,7 +1525,7 @@ function NodesPanel({ state }: { state: AppState }) {
               </div>
               <Toggle
                 checked={form.sessionSync}
-                onChange={(v) => setForm({ ...form, sessionSync: v, worktreeSync: v ? form.worktreeSync : false })}
+                onChange={(v) => savePatch({ sessionSync: v, worktreeSync: v ? form.worktreeSync : false })}
                 label="Enable session sync"
               />
             </div>
@@ -1528,7 +1540,7 @@ function NodesPanel({ state }: { state: AppState }) {
               <Toggle
                 checked={form.worktreeSync}
                 disabled={!form.sessionSync}
-                onChange={(v) => setForm({ ...form, worktreeSync: v })}
+                onChange={(v) => savePatch({ worktreeSync: v })}
                 label="Enable worktree sync"
               />
             </div>
@@ -1539,7 +1551,7 @@ function NodesPanel({ state }: { state: AppState }) {
                   id="node-settings-standby"
                   className="picker-search"
                   value={form.syncStandbyNodeId ?? ""}
-                  onChange={(e) => setForm({ ...form, syncStandbyNodeId: e.target.value || undefined })}
+                  onChange={(e) => savePatch({ syncStandbyNodeId: e.target.value || undefined })}
                 >
                   <option value="">Choose a machine to replicate to…</option>
                   {nodes

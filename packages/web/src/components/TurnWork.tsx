@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { useId, useState, type ReactNode } from "react";
 import { toolGroupSummary, toolHasError, type ToolActivity } from "@bivy/core";
+import { Badge } from "./Badge.js";
 import { ChevronRightIcon } from "./UiIcons.js";
 
 /**
@@ -24,7 +25,8 @@ export function TurnWork({ tools, note, notes, running, onExpand, children }: {
 }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
-  const hasError = tools.some((tool) => toolHasError(tool.detail));
+  const failedCount = tools.filter((tool) => toolHasError(tool.detail)).length;
+  const hasError = failedCount > 0;
   const label = running ? "Working" : tools.length ? "Worked" : "Thought";
   const done = [tools.length ? toolGroupSummary(tools) : "", notes ? `${notes} message${notes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
   const summary = running ? note || (tools.length ? toolGroupSummary(tools) : "Thinking…") : done || "Thought it through";
@@ -43,6 +45,7 @@ export function TurnWork({ tools, note, notes, running, onExpand, children }: {
         <span className="tool-group-state" aria-hidden />
         <span className="tool-group-label">{label}</span>
         <span className="tool-group-summary">{summary}</span>
+        {failedCount > 0 && <Badge tone="danger" variant="soft">{failedCount} failed</Badge>}
         <span className="tool-chevron turn-work-chevron"><ChevronRightIcon size={14} /></span>
       </button>
       {open && <div className="turn-work-body" id={bodyId}>{children}</div>}

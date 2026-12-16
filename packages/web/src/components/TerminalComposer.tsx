@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Petter André Sjulstad
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { controller, useAppState } from "../store/useStore.js";
+import { controller, useAppSelector } from "../store/useStore.js";
 import { VoiceRecorder } from "./VoiceRecorder.js";
 import { WebSpeechRecorder, webSpeechSupported } from "./WebSpeechRecorder.js";
 import { MicGlyph } from "./Composer.js";
@@ -13,7 +13,7 @@ import { isImeKey } from "../ime.js";
 // Enter inserts a newline and the on-screen Send button submits. Desktop keeps
 // Enter = send / Shift+Enter = newline, plus Cmd/Ctrl+Enter as an always-send.
 function isMobileViewport(): boolean {
-  return typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches;
+  return typeof window !== "undefined" && window.matchMedia("(max-width: 720px), (pointer: coarse)").matches;
 }
 
 /**
@@ -41,7 +41,7 @@ export function TerminalComposer({
   onClose: () => void;
   onError: (message: string) => void;
 }) {
-  const state = useAppState();
+  const sttConfig = useAppSelector((s) => s.settings.sttConfig);
   const [text, setText] = useState("");
   const [recording, setRecording] = useState<null | "server" | "webspeech">(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -54,9 +54,9 @@ export function TerminalComposer({
   // a key is stored (and we can point the user at Settings otherwise) — same
   // logic as the chat composer.
   useEffect(() => {
-    if (!state.settings.sttConfig) controller.getSttConfig();
-  }, [state.settings.sttConfig]);
-  const voiceReady = Boolean(state.settings.sttConfig?.providers.some((p) => p.configured));
+    if (!sttConfig) controller.getSttConfig();
+  }, [sttConfig]);
+  const voiceReady = Boolean(sttConfig?.providers.some((p) => p.configured));
 
   // Layout effect (not passive) so that when the opener mounts us synchronously
   // via flushSync inside the tap, this focus() still runs *within* that gesture —
@@ -81,7 +81,7 @@ export function TerminalComposer({
   // node (best quality); otherwise fall back to on-device Web Speech (no key, no
   // cost). Only error when neither is available.
   function startRecording() {
-    if (voiceReady || !state.settings.sttConfig) setRecording("server");
+    if (voiceReady || !sttConfig) setRecording("server");
     else if (webSpeechSupported()) setRecording("webspeech");
     else onError("Add a Groq or OpenAI key in Settings → Voice input to use voice input.");
   }

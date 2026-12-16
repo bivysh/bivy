@@ -792,6 +792,8 @@ export function App() {
   const firstRun = !state.activeSession.activeSessionId && state.sessionIndex.sessions.length === 0;
   const [runPlace, setRunPlace] = useState<RunPlace | null>(readRunPlace);
   const [aiDone, setAiDone] = useState(connectAiDone);
+  const [readinessDismissed, setReadinessDismissed] = useState(false);
+  useEffect(() => { setReadinessDismissed(false); }, [state.connection.currentNodeId]);
   // null until the deployment says whether it offers a cloud, so the install
   // screen (which creates an install command) never flashes before the choice.
   const [cloudAvailable, setCloudAvailable] = useState<boolean | null>(null);
@@ -834,7 +836,7 @@ export function App() {
   // Before the first session: the AI sign-in, then any setup check still
   // failing. Once both pass, the composer leads.
   const setupCard = !needsNode && !state.draft.ephemeralConfig && firstRun && state.activeSession.transcript.length === 0
-    && (!aiDone || activation.blockingCheckId === "credential_valid" || !activation.activated);
+    && (!aiDone || activation.blockingCheckId === "credential_valid" || (!activation.activated && !readinessDismissed));
   const needsNodeTitle = cloudDefault || cloudStart ? "Get started" : "Connect a Machine";
   const useOwnComputer = useCallback(() => {
     rememberRunPlace("own");
@@ -1141,6 +1143,7 @@ export function App() {
               <ConnectAI state={state} place={runPlace} startError={cloudStart?.error} onRetry={startCloud} onDone={() => setAiDone(true)} onUseOwn={useOwnComputer} deferrable={!aiDone} />
             ) : <ReadinessChecklist
               activation={activation}
+              onDismiss={() => setReadinessDismissed(true)}
               onRemediate={{
                 connect_machine: () => (document.querySelector(".node-switcher-btn") as HTMLButtonElement | null)?.click(),
                 install_agent: () => (document.querySelector(".agent-pill") as HTMLButtonElement | null)?.click(),

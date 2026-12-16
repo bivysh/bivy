@@ -7,6 +7,8 @@ import { Sheet } from "./Sheet.js";
 import { ChevronRightIcon } from "./UiIcons.js";
 import { Badge } from "./Badge.js";
 import { orderToolsWithDepth, countDescendants } from "./tool-nesting.js";
+import { writeClipboard } from "../clipboard.js";
+import { controller } from "../store/useStore.js";
 
 function GlyphIcon({ glyph }: { glyph: ToolGlyph }) {
   const common = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
@@ -100,12 +102,45 @@ function ToolListRow({ tool, f, depth = 0, onSelect }: { tool: ToolActivity; f: 
  *  wrapped in its own toggle button since the sheet's back chevron is what
  *  navigates away from it now. Takes the ToolFormat computed once by the
  *  sheet rather than recomputing it (see ToolListRow's comment). */
-function ToolDetail({ tool, f, subSteps = 0 }: { tool: ToolActivity; f: ToolFormat; subSteps?: number }) {
+function ToolDetail({ tool, f, subSteps = 0, onAskFix }: { tool: ToolActivity; f: ToolFormat; subSteps?: number; onAskFix?: () => void }) {
   const output = tool.result || f.output || "";
   const showOutput = output && (f.diffs.length === 0 || f.command || f.verb === "Agent output");
   const elapsed = elapsedLabel(tool);
+  const [copied, setCopied] = useState(false);
+  const copyOutput = () => {
+    const text = output || f.command || f.path || "";
+    if (!text) return;
+    void writeClipboard(text).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1200);
+    });
+  };
+  const askFix = () => {
+    const subject = f.command ? `\`${f.command}\`` : f.path ? `\`${f.path}\`` : f.title;
+    const excerpt = output.trim().slice(-600);
+    const prompt = excerpt
+      ? `The step ${subject} failed${typeof f.exitCode === "number" ? ` (exit ${f.exitCode})` : ""}. Please investigate and fix this error:\n\n\`\`\`\n${excerpt}\n\`\`\``
+      : `The step ${subject} failed${typeof f.exitCode === "number" ? ` (exit ${f.exitCode})` : ""}. Please investigate and fix it.`;
+    controller.prefillComposer(prompt);
+    onAskFix?.();
+  };
   return (
     <div className="activity-detail">
+      {(f.isError || output) && (
+        <div className="row-actions">
+          {output && (
+            <button type="button" className="btn sm ghost" onClick={copyOutput}>
+              {copied ? "Copied" : "Copy output"}
+            </button>
+          )}
+          {f.isError && (
+            <button type="button" className="btn sm primary" onClick={askFix}>
+              Ask agent to fix
+            </button>
+          )}
+        </div>
+      )}
       {tool.detail?.kind === "delegation" && tool.status === "running" && (
         <div className="tool-detail-block">
           <div className="tool-detail-label">Status</div>
@@ -231,7 +266,7 @@ export function ToolActivitySheet({ tools, summary, onClose }: { tools: ToolActi
     >
       <div ref={anchorRef}>
         {selected && formatted ? (
-          <ToolDetail tool={selected} f={formatted} subSteps={subSteps} />
+          <ToolDetail tool={selected} f={formatted} subSteps={subSteps} onAskFix={onClose} />
         ) : tools.length ? (
           orderToolsWithDepth(tools).map(({ tool: t, depth }) => <ToolListRow key={t.callId} tool={t} depth={depth} f={formatTool(t.name, t.input, t.detail)} onSelect={setSelectedId} />)
         ) : (

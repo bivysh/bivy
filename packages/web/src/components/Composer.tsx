@@ -61,7 +61,7 @@ function readText(file: File): Promise<string> {
 // send button is always one tap away. Desktop keeps Enter=send/Shift+Enter=
 // newline.
 function isMobileViewport(): boolean {
-  return typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches;
+  return typeof window !== "undefined" && window.matchMedia("(max-width: 720px), (pointer: coarse)").matches;
 }
 
 /** Whether it's safe to programmatically move focus into the composer. Agent

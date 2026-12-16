@@ -207,6 +207,11 @@ export class RelayTransport implements Transport {
       headers: { "content-type": "application/json", authorization: `Bearer ${this.store.s}` },
       body: JSON.stringify({ nodeId: this.store.cur }),
     });
+    if (res.status === 401) {
+      const err = new Error("Your Bivy sign-in expired — sign in again to reconnect.") as Error & { status?: number };
+      err.status = 401;
+      throw err;
+    }
     if (!res.ok) throw new Error(`ticket request failed: ${res.status}`);
     const data: { ticket?: string; relayUrl?: unknown } = await res.json();
     if (!data?.ticket) throw new Error("no ticket");
@@ -229,6 +234,11 @@ export class RelayTransport implements Transport {
       try {
         ({ ticket, relayUrl } = await this.mintClientTicket());
       } catch (e) {
+        if ((e as { status?: number })?.status === 401) {
+          this.setStatus("offline");
+          this.handlers.onError?.((e as Error).message);
+          return;
+        }
         // Stay quiet on a transient failure — scheduleReconnect() will retry and
         // the "Reconnecting…" banner already communicates the state. Only surface a
         // toast once we've failed repeatedly, i.e. it's a real outage, not a blip.

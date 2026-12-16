@@ -16,6 +16,34 @@ const CHECKPOINTS: ReadonlyArray<{ id: SessionLaunchCheckpointId; label: string;
   { id: "message", label: "Delivering your first message" },
 ];
 
+const PHASES: ReadonlyArray<{
+  id: string;
+  label: string;
+  skippedLabel?: string;
+  ids: ReadonlyArray<SessionLaunchCheckpointId>;
+}> = [
+  { id: "workspace", label: "Starting cloud workspace", ids: ["account", "capacity", "machine", "service", "credentials"] },
+  { id: "repo", label: "Preparing repository", skippedLabel: "No repository selected", ids: ["repository"] },
+  { id: "agent", label: "Starting agent and sending prompt", ids: ["agent", "message"] },
+];
+
+function summarizePhase(
+  progress: SessionLaunchProgress,
+  ids: ReadonlyArray<SessionLaunchCheckpointId>,
+): { state: "done" | "failed" | "skipped" | "active" | "waiting"; error?: string } {
+  const states = ids.map((id) => {
+    const cp = progress.checkpoints[id];
+    const st = progress.failedAt && cp?.state === "active" ? "waiting" : cp?.state ?? "waiting";
+    return { st, error: cp?.error };
+  });
+  const failed = states.find((s) => s.st === "failed");
+  if (failed) return { state: "failed", error: failed.error };
+  if (states.some((s) => s.st === "active")) return { state: "active" };
+  if (states.every((s) => s.st === "skipped")) return { state: "skipped" };
+  if (states.every((s) => s.st === "done" || s.st === "skipped")) return { state: "done" };
+  return { state: "waiting" };
+}
+
 function elapsedLabel(startedAt: number, endedAt: number): string {
   const seconds = Math.max(0, Math.floor((endedAt - startedAt) / 1000));
   const minutes = Math.floor(seconds / 60);
@@ -44,6 +72,7 @@ export function SessionLaunchProgressView({
   const terminalAt = progress.firstResponseAt ?? progress.failedAt;
   const [now, setNow] = useState(() => terminalAt ?? Date.now());
   const [startingSetup, setStartingSetup] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   useEffect(() => {
     if (terminalAt) {
@@ -69,9 +98,8 @@ export function SessionLaunchProgressView({
       <div className="session-launch-progress-title" aria-live="polite">{title}</div>
       {choice && <LaunchModelChoice choice={choice} onChoose={onChooseModel} onRefresh={onRefreshModels} onSetupCredentials={onSetupCredentials} />}
       <ol className="session-launch-checkpoints">
-        {CHECKPOINTS.map(({ id, label, skippedLabel }) => {
-          const checkpoint = progress.checkpoints[id];
-          const state = progress.failedAt && checkpoint?.state === "active" ? "waiting" : checkpoint?.state ?? "waiting";
+        {PHASES.map(({ id, label, skippedLabel, ids }) => {
+          const { state, error } = summarizePhase(progress, ids);
           const text = state === "skipped" && skippedLabel ? skippedLabel : label;
           return (
             <li key={id} className={`session-launch-checkpoint state-${state}`}>
@@ -80,13 +108,37 @@ export function SessionLaunchProgressView({
               </span>
               <span>
                 <span className="session-launch-checkpoint-label">{text}</span>
-                {state === "failed" && checkpoint?.error && <span className="session-launch-checkpoint-error">{errorShownBelow ? "See the error below." : checkpoint.error}</span>}
+                {state === "failed" && error && <span className="session-launch-checkpoint-error">{errorShownBelow ? "See the error below." : error}</span>}
               </span>
               <span className="sr-only"> — {state}</span>
             </li>
           );
         })}
       </ol>
+      <details className="settings-disclosure" open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)}>
+        <summary className="settings-disclosure-summary">Startup details</summary>
+        {detailsOpen && (
+          <ol className="session-launch-checkpoints">
+            {CHECKPOINTS.map(({ id, label, skippedLabel }) => {
+              const checkpoint = progress.checkpoints[id];
+              const state = progress.failedAt && checkpoint?.state === "active" ? "waiting" : checkpoint?.state ?? "waiting";
+              const text = state === "skipped" && skippedLabel ? skippedLabel : label;
+              return (
+                <li key={id} className={`session-launch-checkpoint state-${state}`}>
+                  <span className="session-launch-checkpoint-mark" aria-hidden="true">
+                    {state === "done" ? "✓" : state === "failed" ? "!" : state === "skipped" ? "–" : state === "active" ? <Spinner size="xs" /> : "○"}
+                  </span>
+                  <span>
+                    <span className="session-launch-checkpoint-label">{text}</span>
+                    {state === "failed" && checkpoint?.error && <span className="session-launch-checkpoint-error">{errorShownBelow ? "See the error below." : checkpoint.error}</span>}
+                  </span>
+                  <span className="sr-only"> — {state}</span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </details>
       {progress.failedAt && needsCredentials && onSetupCredentials && (
         <button
           type="button"
