@@ -886,6 +886,16 @@ export function ChatView({
   const renderResponse = (response: RenderItem[], live: boolean) => {
     const { work, outputs, answer } = splitTurn(response, turnItemKind);
     if (!work.length) return response.map(renderItem);
+    // When a turn's work is a single tool batch with no interim prose or plan,
+    // render ToolGroup directly so one tap opens the activity sheet instead of
+    // expanding to reveal an identical nested summary button.
+    if (work.length === 1 && work[0]!.kind === "tools") {
+      return [
+        <ToolGroup key={work[0]!.key} tools={work[0]!.tools} active={live && answer.length === 0} />,
+        ...outputs.map(renderItem),
+        ...answer.map(renderItem),
+      ];
+    }
     const tools = work.flatMap((item) => item.kind === "tools" ? item.tools : []);
     const notes = work.filter((item) => item.kind === "entry" && item.entry.role === "assistant");
     const lastNote = notes.at(-1);

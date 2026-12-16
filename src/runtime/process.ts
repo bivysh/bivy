@@ -613,7 +613,7 @@ class ProcessSession implements RuntimeSession {
         if (usage) this.lastUsage = usage;
       }
       for (const event of events) {
-        if (this.steeringAbort && (event.type === "turn_end" || event.type === "agent_end")) continue;
+        if (this.steeringAbort && (event.type === "turn_end" || event.type === "agent_end" || event.type === "session.error" || event.type === "message_end")) continue;
         this.emit(event);
       }
     };
