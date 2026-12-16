@@ -7320,16 +7320,22 @@ async function listAllSessions(): Promise<Array<SessionSummary & { agent: string
     const n = new Date(value as string | number | Date).getTime();
     return Number.isFinite(n) ? n : 0;
   };
-  const merged: Array<SessionSummary & { agent: string; agentName: string }> = [];
-  for (const info of runtimeList()) {
-    if (info.status !== "available" || !info.capabilities.resume) continue;
-    try {
-      const rt = getRuntime(info.id);
-      for (const s of await runtimeHost.listSessions(rt)) merged.push({ ...s, agent: rt.id, agentName: rt.displayName });
-    } catch {
-      // Best effort per agent: one runtime failing to list shouldn't blank the list.
-    }
-  }
+  const runtimes = runtimeList();
+  const perRuntime = await Promise.all(
+    runtimes
+      .filter((info) => info.status === "available" && info.capabilities.resume)
+      .map(async (info) => {
+        try {
+          const rt = getRuntime(info.id);
+          const list = await runtimeHost.listSessions(rt);
+          return list.map((s) => ({ ...s, agent: rt.id, agentName: rt.displayName }));
+        } catch {
+          // Best effort per agent: one runtime failing to list shouldn't blank the list.
+          return [];
+        }
+      }),
+  );
+  const merged: Array<SessionSummary & { agent: string; agentName: string }> = perRuntime.flat();
   // Backfill titles from the durable metadata store. A runtime's own session file
   // can lack a name/first message — e.g. a session whose first prompt errored
   // before any message was persisted — but Bivy records the deterministic name at
@@ -7355,11 +7361,11 @@ async function listAllSessions(): Promise<Array<SessionSummary & { agent: string
   // Without this, sessions started from the PWA vanish from the sidebar once
   // they're no longer live in memory.
   const seen = new Set(merged.map((s) => s.id));
-  const runtimes = runtimeList();
+  const runtimeById = new Map(runtimes.map((r) => [r.id, r]));
   for (const meta of metadata.listSessions()) {
     if (!meta.id || seen.has(meta.id)) continue;
     seen.add(meta.id);
-    const rt = runtimes.find((r) => r.id === meta.runtimeId);
+    const rt = meta.runtimeId ? runtimeById.get(meta.runtimeId) : undefined;
     merged.push({
       id: meta.id,
       path: meta.path,

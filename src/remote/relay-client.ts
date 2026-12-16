@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { EventTransferStore } from "./event-transfer.js";
 import path from "node:path";
 import { WebSocket } from "ws";
-import { seal, sealFrame, openFrame, ReplayGuard } from "../e2e.js";
+import { seal, sealFrame, sealSerializedFrame, openFrame, ReplayGuard } from "../e2e.js";
 import { frameMessages, FrameReassembler, keyFingerprint } from "../relay-chunk.js";
 import { soloCredentials, buildDialUrl } from "./solo.js";
 import type { PairingStore, RotateDelivery } from "../device-registry.js";
@@ -301,11 +301,17 @@ export class RelayConnector {
     return seal(this.roomKey(), value);
   }
 
+  private fingerprintCache = new WeakMap<Buffer, string>();
+
   /** Push a local session event to remote clients (encrypted). */
   sendEvent(event: unknown) {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
-    const offered = (event as { type?: string })?.type === "transfer.part" ? null : this.transfers.offer(event);
-    this.sendSealed(sealFrame(this.roomKey(), offered ?? event), this.roomKey());
+    const roomKey = this.roomKey();
+    const isTransferPart = (event as { type?: string })?.type === "transfer.part";
+    const serialized = JSON.stringify(event);
+    const offered = isTransferPart ? null : this.transfers.offer(event, serialized);
+    const sealed = offered ? sealFrame(roomKey, offered) : sealSerializedFrame(roomKey, serialized);
+    this.sendSealed(sealed, roomKey);
     // Guests get their own copy, under their invite's key, of what they may see.
     for (const invite of this.options.guests?.invites() ?? []) {
       // The original event, not a transfer offer: guests can't fetch transfers,
@@ -318,11 +324,20 @@ export class RelayConnector {
     }
   }
 
+  private fingerprintFor(key: Buffer): string {
+    let fp = this.fingerprintCache.get(key);
+    if (!fp) {
+      fp = keyFingerprint(key);
+      this.fingerprintCache.set(key, fp);
+    }
+    return fp;
+  }
+
   private sendSealed(payload: string, key: Buffer) {
     // Large events (big file reads, long diffs, image attachments) are split
     // into multiple relay frames so none exceeds the relay's max-frame limit;
     // the client reassembles them before decrypting.
-    for (const msg of frameMessages(payload, keyFingerprint(key))) {
+    for (const msg of frameMessages(payload, this.fingerprintFor(key))) {
       if (this.ws?.readyState !== WebSocket.OPEN) return;
       this.ws.send(msg);
     }

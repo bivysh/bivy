@@ -60,6 +60,14 @@ export function sealFrame(key: Buffer, data: unknown): string {
   return seal(key, JSON.stringify(frame));
 }
 
+/** Seal an already-JSON-serialized `data` payload without running a second
+ *  `JSON.stringify` over large events (e.g. transcripts already serialized for
+ *  size-checking in EventTransferStore). */
+export function sealSerializedFrame(key: Buffer, dataJson: string): string {
+  const nonce = randomBytes(FRAME_NONCE_BYTES).toString("base64");
+  return seal(key, `{"v":${FRAME_VERSION},"ts":${Date.now()},"nonce":"${nonce}","data":${dataJson}}`);
+}
+
 export function openFrame(key: Buffer, payload: string): Frame {
   const env = JSON.parse(open(key, payload)) as { ts?: unknown; nonce?: unknown; data?: unknown };
   if (!env || typeof env !== "object" || typeof env.ts !== "number" || typeof env.nonce !== "string") {

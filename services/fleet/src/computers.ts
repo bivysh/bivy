@@ -361,60 +361,67 @@ export class CloudComputers {
   async reconcile(): Promise<{ checked: number; deleted: number; failed: number; warned: number; stopped: string[]; outOfAllowance: string[]; unused: string[]; retired: string[]; swept: string[] }> {
     const result = { checked: 0, deleted: 0, failed: 0, warned: 0, stopped: [] as string[], outOfAllowance: [] as string[], unused: [] as string[], retired: [] as string[], swept: [] as string[] };
     const busy = new Set(await this.busyApps());
-    for (const listed of await this.deps.store.list()) {
-      result.checked++;
-      try {
-        await this.deps.store.withAccountLock(listed.accountId, async () => {
-          const record = await this.deps.store.get(listed.accountId);
-          if (!record?.machineId) return;
-          const machine = await this.deps.provider.getMachine(record.app, record.machineId);
-          let awake = Boolean(machine && AWAKE.has(machine.state));
-          const stopFor = !awake ? undefined
-            : busy.has(record.app) ? result.stopped
-            : await this.allowanceUsedUp(record.accountId) ? result.outOfAllowance
-            : this.unusedPastGrace(record) ? result.unused
-            : undefined;
-          if (stopFor) {
-            await this.deps.provider.stopMachine(record.app, record.machineId);
-            stopFor.push(record.app);
-            awake = false;
-          }
-          let next: CloudComputerRecord = { ...record, state: !machine ? "gone" : awake ? "awake" : "asleep", ...(stopFor === result.unused ? { stoppedUnused: true } : {}) };
-          if (awake && !next.awakeSince) next.awakeSince = this.iso();
-          if (!awake) next = await this.settleRun(next);
-          if (!awake && await this.retireExhausted(record.accountId)) {
-            await this.deps.provider.destroyAll(record.app, record.machineId);
-            await this.deleteRecord(record);
-            await this.deps.core.retired(record.accountId, record.nodeId).catch(() => {});
-            result.retired.push(record.app);
-            return;
-          }
-          if (!awake && !next.deletionWarnedAt && this.deps.warnIdle && this.now() >= this.deleteAt(next) - this.warnMs()) {
-            // A warning sent late still gets its full notice period. A failed
-            // send is retried next round; the run settled above must still save.
-            const deleteAt = new Date(Math.max(this.deleteAt(next), this.now() + this.warnMs())).toISOString();
-            try {
-              await this.deps.warnIdle(record.accountId, deleteAt);
-              next.deletionWarnedAt = this.iso();
-              result.warned++;
-            } catch (error) {
-              console.warn("[fleet] idle warning failed:", error instanceof Error ? error.message : error);
+    const listedAll = await this.deps.store.list();
+    const CONCURRENCY = 12;
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < listedAll.length) {
+        const listed = listedAll[cursor++]!;
+        result.checked++;
+        try {
+          await this.deps.store.withAccountLock(listed.accountId, async () => {
+            const record = await this.deps.store.get(listed.accountId);
+            if (!record?.machineId) return;
+            const machine = await this.deps.provider.getMachine(record.app, record.machineId);
+            let awake = Boolean(machine && AWAKE.has(machine.state));
+            const stopFor = !awake ? undefined
+              : busy.has(record.app) ? result.stopped
+              : await this.allowanceUsedUp(record.accountId) ? result.outOfAllowance
+              : this.unusedPastGrace(record) ? result.unused
+              : undefined;
+            if (stopFor) {
+              await this.deps.provider.stopMachine(record.app, record.machineId);
+              stopFor.push(record.app);
+              awake = false;
             }
-          }
-          const noticeGiven = !this.deps.warnIdle || (next.deletionWarnedAt !== undefined && this.now() - Date.parse(next.deletionWarnedAt) >= this.warnMs());
-          if (!awake && this.now() > this.deleteAt(next) && noticeGiven) {
-            await this.deps.provider.destroyAll(record.app, record.machineId);
-            await this.deleteRecord(record);
-            await this.deps.core.retired(record.accountId, record.nodeId).catch(() => {});
-            result.deleted++;
-            return;
-          }
-          await this.save(next);
-        });
-      } catch {
-        result.failed++;
+            let next: CloudComputerRecord = { ...record, state: !machine ? "gone" : awake ? "awake" : "asleep", ...(stopFor === result.unused ? { stoppedUnused: true } : {}) };
+            if (awake && !next.awakeSince) next.awakeSince = this.iso();
+            if (!awake) next = await this.settleRun(next);
+            if (!awake && await this.retireExhausted(record.accountId)) {
+              await this.deps.provider.destroyAll(record.app, record.machineId);
+              await this.deleteRecord(record);
+              await this.deps.core.retired(record.accountId, record.nodeId).catch(() => {});
+              result.retired.push(record.app);
+              return;
+            }
+            if (!awake && !next.deletionWarnedAt && this.deps.warnIdle && this.now() >= this.deleteAt(next) - this.warnMs()) {
+              // A warning sent late still gets its full notice period. A failed
+              // send is retried next round; the run settled above must still save.
+              const deleteAt = new Date(Math.max(this.deleteAt(next), this.now() + this.warnMs())).toISOString();
+              try {
+                await this.deps.warnIdle(record.accountId, deleteAt);
+                next.deletionWarnedAt = this.iso();
+                result.warned++;
+              } catch (error) {
+                console.warn("[fleet] idle warning failed:", error instanceof Error ? error.message : error);
+              }
+            }
+            const noticeGiven = !this.deps.warnIdle || (next.deletionWarnedAt !== undefined && this.now() - Date.parse(next.deletionWarnedAt) >= this.warnMs());
+            if (!awake && this.now() > this.deleteAt(next) && noticeGiven) {
+              await this.deps.provider.destroyAll(record.app, record.machineId);
+              await this.deleteRecord(record);
+              await this.deps.core.retired(record.accountId, record.nodeId).catch(() => {});
+              result.deleted++;
+              return;
+            }
+            await this.save(next);
+          });
+        } catch {
+          result.failed++;
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, listedAll.length) }, () => worker()));
     result.swept = await this.sweepOrphans();
     return result;
   }
