@@ -67,7 +67,7 @@ export const BIVY_PROVIDER_CATALOG: readonly BivyProviderDefinition[] = [
     { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", reasoning: true },
     { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", reasoning: true },
   ] },
-  { id: "google-ai-ultra", name: "Google — AI Ultra subscription", aliases: ["antigravity", "google-ultra"], authMethods: [oauth("Google AI Ultra", "google-ai-ultra")], compatibility: "google", helpUrl: "https://antigravity.google/docs/models", models: [
+  { id: "google-ai-ultra", name: "Google — AI Pro / Ultra subscription", aliases: ["antigravity", "google-ultra"], authMethods: [oauth("Google AI Pro / Ultra", "google-ai-ultra")], compatibility: "google", helpUrl: "https://antigravity.google/docs/models", models: [
     { id: "gemini-4-neon", name: "Gemini 4 Neon", reasoning: true, contextWindow: 1048576, maxTokens: 65536 },
     { id: "gemini-4-carbon", name: "Gemini 4 Carbon", reasoning: true, contextWindow: 1048576, maxTokens: 65536 },
     { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", reasoning: true, contextWindow: 1048576, maxTokens: 65536 },

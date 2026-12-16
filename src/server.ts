@@ -104,6 +104,7 @@ import { resolveStreamingBehavior } from "./session/record.js";
 import { createSessionEngine } from "./session/engine.js";
 import { exportProviderAuth, exportAccountApiKeys, exportAccountOAuthCredentials, importAccountOAuthCredentials, exportSyncableProviderAuth, exportProviderAuthTombstones, importProviderAuth, removeProvider, setProviderApiKey, listCredentialRecords, setProviderApiKeyLabeled, setProviderReferenceLabeled, removeProviderCredential, setCredentialSync, getCredentialPresets, setActiveCredentialPreset, setCredentialPresetMapping, exportSyncableRecords, exportRecordTombstones, importCredentialRecords } from "./credentials/api.js";
 import { listProviders } from "./runtime/provider-catalog.js";
+import { logoutAntigravityCli } from "./runtime/antigravity-auth.js";
 import { exportLocalModels, importLocalModels } from "./runtime/local-model-store.js";
 import { sessionLikeFields } from "./session/start-like.js";
 import { listSkills, skillCommands } from "./skills.js";
@@ -3504,6 +3505,7 @@ const RELAY_COMMANDS: CommandEntries<ClientMessage> = {
         }
       }
       await removeProvider(credsDir, id);
+      if (id === "google-ai-ultra") await logoutAntigravityCli().catch(() => {});
       await pushModelAuthToControlPlane();
       await refreshSessionAfterAuth();
       broadcast({ type: "provider.oauth.reset", provider: id, ok: true, providers: await listProvidersUnified() });
@@ -3627,7 +3629,7 @@ const RELAY_COMMANDS: CommandEntries<ClientMessage> = {
         instructions: state.instructions,
         deviceCode: state.deviceCode,
         usesCallbackServer: state.usesCallbackServer,
-        canOpenOnNode: canOpenBrowser(),
+        canOpenOnNode: canOpenBrowser() && authUrlRedirectsToLoopback(state.authUrl),
         nodeName: identity.name,
         error: state.error,
       });
@@ -6733,6 +6735,18 @@ async function listProvidersUnified() {
     aggregateModelCatalog(catalogRuntimes(credsDir, piDir, sessionsDir), credsDir).catch(() => []),
   ]);
   return mergeProviderCatalog(base, catalog);
+}
+
+function authUrlRedirectsToLoopback(authUrl: string | undefined): boolean {
+  if (!authUrl) return false;
+  try {
+    const redirect = new URL(authUrl).searchParams.get("redirect_uri");
+    if (!redirect) return false;
+    const host = new URL(redirect).hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+  } catch {
+    return false;
+  }
 }
 
 function chooseHeadlessOAuthOption(prompt: any) {
@@ -11192,7 +11206,7 @@ app.post("/api/auth/oauth/start", async (req, res, next) => {
   try {
     const provider = String(req.body?.provider ?? "openai-codex").trim();
     const state = await startOAuthLogin(provider, String(req.body?.label ?? "default"));
-    res.json({ ok: true, id: state.id, provider: state.provider, status: state.status, authUrl: state.authUrl, instructions: state.instructions, deviceCode: state.deviceCode, usesCallbackServer: state.usesCallbackServer, canOpenOnNode: canOpenBrowser(), nodeName: identity.name, error: state.error });
+    res.json({ ok: true, id: state.id, provider: state.provider, status: state.status, authUrl: state.authUrl, instructions: state.instructions, deviceCode: state.deviceCode, usesCallbackServer: state.usesCallbackServer, canOpenOnNode: canOpenBrowser() && authUrlRedirectsToLoopback(state.authUrl), nodeName: identity.name, error: state.error });
   } catch (error) {
     next(error);
   }

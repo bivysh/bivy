@@ -5,6 +5,7 @@
 // overlay rather than the authority or a prerequisite for listing providers.
 
 import { BIVY_PROVIDER_CATALOG, bivyProvider } from "./bivy-provider-catalog.js";
+import { checkAntigravityAuthStatus } from "./antigravity-auth.js";
 import { listPiProviders } from "./pi-oauth.js";
 import { joinProviderCatalog, type ProviderAuthInfo, type ProviderCatalogEntry } from "../credentials/api.js";
 
@@ -41,8 +42,18 @@ export function overlayProviderCatalog(live: readonly ProviderCatalogEntry[]): P
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Enumerate Bivy's baseline providers, overlaid with Pi's live auth status. */
+/** Enumerate Bivy's baseline providers, overlaid with Pi's live auth status and
+ *  native Antigravity CLI (`agy login --status`) authentication. */
 export async function listProviders(credsDir: string, piDir: string): Promise<ProviderAuthInfo[]> {
-  const live = await listPiProviders(credsDir, piDir).catch(() => []);
-  return joinProviderCatalog(credsDir, overlayProviderCatalog(live));
+  const [live, agySignedIn] = await Promise.all([
+    listPiProviders(credsDir, piDir).catch(() => []),
+    checkAntigravityAuthStatus().catch(() => false),
+  ]);
+  const providers = await joinProviderCatalog(credsDir, overlayProviderCatalog(live));
+  if (!agySignedIn) return providers;
+  return providers.map((provider) =>
+    provider.id === "google-ai-ultra" && !provider.configured
+      ? { ...provider, configured: true, kind: "oauth", source: "antigravity-cli" }
+      : provider,
+  );
 }

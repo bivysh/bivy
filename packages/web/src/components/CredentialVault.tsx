@@ -406,7 +406,7 @@ export function CredentialVault({ state, initialProvider = null }: { state: AppS
         onConfirm={() => void remove(confirmDelete)}
       />}
       <button className="btn link" onClick={() => setView("list")}>‹ Credentials</button>
-      <div className="vault-title-row"><div><h3>{titleFor(selected)}</h3><p className="muted">{localModels.some((model) => model.id === selected.provider) ? "Local or custom endpoint" : methodLabel(selected.kind)}</p></div><Badge tone={selected.record?.lastVerifiedOk ? "ok" : undefined}>{selected.record?.lastVerifiedOk ? "Verified" : selected.ambient ? "Provided by environment" : "Saved"}</Badge></div>
+      <div className="vault-title-row"><div><h3>{titleFor(selected)}</h3><p className="muted">{localModels.some((model) => model.id === selected.provider) ? "Local or custom endpoint" : methodLabel(selected.kind)}</p></div><Badge tone={selected.record?.lastVerifiedOk ? "ok" : undefined}>{selected.record?.lastVerifiedOk ? "Verified" : selected.ambient ? (selected.kind === "oauth" ? "Signed in on this machine" : "Provided by environment") : "Saved"}</Badge></div>
       <div className="vault-detail-grid">
         <span className="muted">Available on</span><strong>{availabilityLabel(selected.availability)}</strong>
         <span className="muted">Used by default</span><strong>{isDefault ? "Yes" : "No"}</strong>
@@ -429,6 +429,9 @@ export function CredentialVault({ state, initialProvider = null }: { state: AppS
         <input id="credential-project" className="picker-search" list="credential-project-options" placeholder="owner/repository or project ID" value={assignmentProject} onChange={(e) => setAssignmentProject(e.target.value)} />
         <datalist id="credential-project-options">{projectOptions.map((project) => <option key={project} value={project} />)}</datalist>
       </div>}
+      {selected.ambient && selected.kind === "oauth" && (
+        <button className="btn danger-ghost" disabled={busy} onClick={() => { controller.resetOauth(selected.provider); setView("list"); setSelectedKey(null); }}>Sign out</button>
+      )}
       {!selected.ambient && <>
         <details className="vault-advanced"><summary>Replace or change availability</summary>
           <p className="muted small">Re-enter the secret to replace it or move it. Bivy never displays saved secrets.</p>

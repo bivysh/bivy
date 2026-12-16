@@ -19,18 +19,20 @@ Verify with `agy --version`.
 **Auth owner: mixed.** You can authenticate Antigravity and Gemini 4 models in
 three ways:
 
-1. **Antigravity CLI sign-in (Google AI Pro / Ultra, Workspace, Enterprise)** —
-   run `agy login` (or `agy login --no-browser` on a headless machine) once on
-   the node. Antigravity caches credentials in your OS keyring and reuses them
-   across headless and ACP runs.
-2. **Google AI Ultra subscription OAuth in Bivy** — under **Keys & OAuth →
-   Google** (or `bivy provider login`), sign in with your Google AI Ultra plan
-   (`google-ai-ultra`). Because Google approves each application's Desktop app
-   OAuth client separately, set `BIVY_GOOGLE_AI_ULTRA_CLIENT_ID` and
-   `BIVY_GOOGLE_AI_ULTRA_CLIENT_SECRET` on your node for Bivy-owned OAuth, or
-   sign in through Pi (`bivy run pi` → `/login`) and let Bivy fold the session
-   into its encrypted vault. Grants use RFC 9449 DPoP-bound refresh tokens and
-   expire after 7 days.
+1. **Antigravity CLI sign-in from the Bivy app or shell (Google AI Pro / Ultra,
+   Workspace, Enterprise)** — click **Sign in with Google** under **Providers &
+   credentials → Google** (or during **Connect your AI**). When no deployment
+   Google AI Ultra Desktop OAuth client is configured, Bivy drives
+   `agy login --no-browser` directly on the node, surfaces the Google sign-in
+   URL in the app, and completes login when you paste the authorization code or
+   callback URL back. You can also run `agy login` (or `agy login --no-browser`)
+   in a terminal; Bivy detects the session via `agy login --status`.
+2. **Google AI Ultra subscription OAuth in Bivy** — when a deployment sets
+   `BIVY_GOOGLE_AI_ULTRA_CLIENT_ID` and `BIVY_GOOGLE_AI_ULTRA_CLIENT_SECRET`,
+   **Sign in with Google** uses Bivy's native Google AI Ultra DPoP OAuth flow
+   (RFC 9449, 7-day grant) and syncs the credential into Bivy's encrypted vault
+   (also usable by Pi). Alternatively, sign in through Pi (`bivy run pi` →
+   `/login`) and let Bivy fold the session into its vault.
 3. **Gemini API key** — add a Google Gemini API key under **Keys & OAuth →
    Google Gemini**. Bivy forwards it as `GEMINI_API_KEY` (set
    `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json` to

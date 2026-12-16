@@ -33,5 +33,13 @@ assert.deepEqual(
   openOAuthLoginOnNode({ provider: "google-ai-ultra", status: "waiting", authUrl: "https://accounts.google.com/o/oauth2/v2/auth?client_id=test" }, opener),
   { opened: true },
 );
+assert.deepEqual(
+  openOAuthLoginOnNode({ provider: "google-ai-ultra", status: "waiting", authUrl: "https://accounts.google.com/o/oauth2/auth?client_id=test" }, opener),
+  { opened: true },
+);
+assert.equal(
+  openOAuthLoginOnNode({ provider: "google-ai-ultra", status: "waiting", authUrl: "https://accounts.google.com/evil?client_id=test" }, opener).opened,
+  false,
+);
 
 console.log("oauth-node-open: all tests passed");

@@ -83,15 +83,17 @@ RUN echo "os patch epoch: ${OS_PATCH_EPOCH:-unset}" \
 # avoiding a cold pull of unrelated agent binaries.
 ARG BIVY_RUNNER_AGENT=all
 RUN case "$BIVY_RUNNER_AGENT" in \
-      all) npm install -g @openai/codex@0.147.0 @anthropic-ai/claude-code@2.1.246 ;; \
+      all) npm install -g @openai/codex@0.147.0 @anthropic-ai/claude-code@2.1.246 && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin ;; \
       codex) npm install -g @openai/codex@0.147.0 ;; \
       claude) npm install -g @anthropic-ai/claude-code@2.1.246 ;; \
+      antigravity) curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin ;; \
       pi) : ;; \
       *) echo "unsupported BIVY_RUNNER_AGENT=$BIVY_RUNNER_AGENT" >&2; exit 1 ;; \
     esac \
-  && rm -rf /root/.npm \
+  && rm -rf /root/.npm /root/.cache/antigravity \
   && { [ "$BIVY_RUNNER_AGENT" != all ] && [ "$BIVY_RUNNER_AGENT" != codex ] || command -v codex; } \
-  && { [ "$BIVY_RUNNER_AGENT" != all ] && [ "$BIVY_RUNNER_AGENT" != claude ] || command -v claude; }
+  && { [ "$BIVY_RUNNER_AGENT" != all ] && [ "$BIVY_RUNNER_AGENT" != claude ] || command -v claude; } \
+  && { [ "$BIVY_RUNNER_AGENT" != all ] && [ "$BIVY_RUNNER_AGENT" != antigravity ] || command -v agy; }
 # Agent SDK bridges live outside the Bivy package and outside the node's state
 # dir, so they are baked into the image once. Their CLIs (Pi's `pi`) are
 # exposed from the bridge directory's bin rather than one symlink per agent.

@@ -398,7 +398,7 @@ export const AGENT_PROFILES: Record<AgentProfileId, AgentProfile> = {
     install: {
       kind: "curl",
       display: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
-      shell: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+      shell: 'mkdir -p "{bin}" && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir "{bin}"',
     },
   },
   gemini: {
