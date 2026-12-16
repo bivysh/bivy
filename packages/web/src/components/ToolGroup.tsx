@@ -289,13 +289,13 @@ export function ToolActivitySheet({ tools, summary, onClose }: { tools: ToolActi
  * client's activity-sheet model (see ToolActivitySheet above), rather than
  * expanding inline and shoving the rest of the chat around every time.
  */
-export const ToolGroup = memo(function ToolGroup({ tools }: { tools: ToolActivity[] }) {
+export const ToolGroup = memo(function ToolGroup({ tools, active }: { tools: ToolActivity[]; active?: boolean }) {
   const [open, setOpen] = useState(false);
   // Stable identity across live updates: a fresh inline arrow here would make
   // Sheet's focus-trap effect (deps=[onClose]) tear down and re-run each time,
   // yanking focus back to the top of the sheet while a tool call streams.
   const close = useCallback(() => setOpen(false), []);
-  const running = tools.some((t) => t.status === "running");
+  const running = Boolean(active) || tools.some((t) => t.status === "running");
   const hasError = tools.some((t) => toolHasError(t.detail));
   const runningDelegations = tools.filter((t) => t.status === "running" && t.detail?.kind === "delegation");
   const summary = runningDelegations.length > 1
@@ -321,5 +321,6 @@ export const ToolGroup = memo(function ToolGroup({ tools }: { tools: ToolActivit
   );
 // ChatView rebuilds the group array on each token, but the store preserves
 // unchanged tool objects. Skip those groups without comparing large payloads.
-}, (previous, next) => previous.tools.length === next.tools.length
+}, (previous, next) => Boolean(previous.active) === Boolean(next.active)
+  && previous.tools.length === next.tools.length
   && previous.tools.every((tool, index) => tool === next.tools[index]));

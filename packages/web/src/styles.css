@@ -532,7 +532,7 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 .session-filter-clear { flex: none; border: 0; background: transparent; color: var(--accent); padding: 2px 0; font-size: 12px; }
 .session-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .session-group-label {
-  padding: var(--space-3) var(--space-2) var(--space-1); color: var(--muted);
+  padding: var(--space-3) 14px var(--space-1) var(--space-4); color: var(--muted);
   display: flex; align-items: center; gap: var(--space-2);
   font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-semibold);
   letter-spacing: 0.06em; text-transform: uppercase;
@@ -541,7 +541,7 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 .session-group-label::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .session-item {
   position: relative; display: flex; align-items: center; gap: var(--space-2); width: 100%; text-align: left;
-  padding: 6px var(--space-2); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink);
+  padding: 10px 14px 10px var(--space-4); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink);
   transition: background var(--dur-fast) var(--ease-standard);
 }
 .session-item:hover { background: var(--hover-bg); }
@@ -549,7 +549,7 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
   background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
 }
 .session-item.active::before, .session-item[aria-current="page"]::before {
-  content: ""; position: absolute; left: 3px; top: 7px; bottom: 7px; width: 2.5px;
+  content: ""; position: absolute; left: 5px; top: 10px; bottom: 10px; width: 2.5px;
   border-radius: var(--radius-full); background: var(--signal);
 }
 .session-item.active .session-name, .session-item[aria-current="page"] .session-name {
@@ -557,7 +557,7 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 }
 /* Two single-line rows: title (+ status dot, PR mark, age) over a quiet meta
    line. A dot appears only for states that want attention (see RowMark). */
-.session-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
+.session-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .session-title-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .row-status { flex: none; display: inline-flex; }
 .session-name {
