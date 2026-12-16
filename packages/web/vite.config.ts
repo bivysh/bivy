@@ -93,8 +93,27 @@ const config: UserConfig = {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
         // Deployment flags must come from the live host, never the offline shell.
         // The widget frame's security policy is a response header, which only
-        // the network copy carries.
-        globIgnores: ["**/runtime-config.js", "**/widget-frame.html"],
+        // the network copy carries. Heavy on-demand chunks (Mermaid/Cytoscape/
+        // KaTeX, Vega, xterm, highlight.js, lazy Settings/Automations/Library
+        // views) are cached lazily by sw.ts on first use instead of downloading
+        // ~5 MB on every mobile PWA install or deploy update.
+        globIgnores: [
+          "**/runtime-config.js",
+          "**/widget-frame.html",
+          "**/assets/Terminal-*",
+          "**/assets/AutomationsView-*",
+          "**/assets/Settings-*",
+          "**/assets/LibraryView-*",
+          "**/assets/embed-*",
+          "**/assets/common-*",
+          "**/assets/mermaid*",
+          "**/assets/cytoscape*",
+          "**/assets/katex*",
+          "**/assets/cose-bilkent*",
+          "**/assets/swimlanes*",
+          "**/assets/*Diagram-*",
+          "**/assets/chunk-*",
+        ],
       },
       manifest: {
         id: "/",

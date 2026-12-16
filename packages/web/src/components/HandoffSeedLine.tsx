@@ -4,7 +4,7 @@ import { memo, useCallback, useState } from "react";
 import type { HandoffSeed } from "@bivy/core";
 import { Sheet } from "./Sheet.js";
 import { ChevronRightIcon } from "./UiIcons.js";
-import { controller, useAppState } from "../store/useStore.js";
+import { controller, shallowEqual, useAppSelector } from "../store/useStore.js";
 
 /** The source agent's display name when this node knows it, else what the seed says. */
 function agentLabel(from: string): string {
@@ -14,7 +14,10 @@ function agentLabel(from: string): string {
 
 /** The session the open one was forked from, while it still exists to open. */
 function useForkSource(): { sessionId: string; name: string; nodeId?: string } | undefined {
-  const { activeSession: { activeSessionId }, sessionIndex: { sessions } } = useAppState();
+  const { activeSessionId, sessions } = useAppSelector(
+    (s) => ({ activeSessionId: s.activeSession.activeSessionId, sessions: s.sessionIndex.sessions }),
+    shallowEqual,
+  );
   const forkedFrom = sessions.find((s) => s.sessionId === activeSessionId)?.forkedFrom;
   const source = forkedFrom ? sessions.find((s) => s.sessionId === forkedFrom) : undefined;
   if (!source) return undefined;

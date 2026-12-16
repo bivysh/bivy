@@ -7,7 +7,7 @@
 // when it connects and whenever the app comes back to the foreground, so a
 // plugin an agent just installed shows up without a reload.
 import { useEffect, useState } from "react";
-import { controller, useAppState } from "./store/useStore.js";
+import { controller, useAppSelector } from "./store/useStore.js";
 
 export interface PluginAction {
   /** `<plugin id>/<action id>`: unique on the machine. */
@@ -56,7 +56,7 @@ export function refreshPluginUi(): Promise<void> {
 }
 
 export function usePluginUi(): PluginUi {
-  const { connection } = useAppState();
+  const connection = useAppSelector((s) => s.connection);
   const nodeId = connection.currentNodeId ?? "";
   const online = connection.status === "online";
   const [ui, setUi] = useState<PluginUi>(() => (cached?.nodeId === nodeId ? cached.ui : EMPTY));

@@ -113,3 +113,27 @@ test("a fresh burst after flush schedules a new timer", () => {
   clock.tick();
   assert.deepEqual(emitted, [{ n: 1 }, { n: 2 }]);
 });
+
+test("leading mode emits the first update immediately and throttles subsequent bursts", () => {
+  const emitted: unknown[] = [];
+  const clock = manualTimers();
+  const c = new SessionEventCoalescer<number>({ coalesceMs: 50, leading: true, emit: (p) => emitted.push(p), timers: clock.timers });
+
+  c.push("s1", { n: 1 });
+  assert.deepEqual(emitted, [{ n: 1 }], "first update in a quiet window emits immediately");
+  assert.equal(clock.pendingCount(), 1, "arms cooldown timer");
+
+  c.push("s1", { n: 2 });
+  c.push("s1", { n: 3 });
+  assert.deepEqual(emitted, [{ n: 1 }], "burst during cooldown is coalesced");
+
+  clock.tick();
+  assert.deepEqual(emitted, [{ n: 1 }, { n: 3 }], "latest update flushes when cooldown expires");
+  assert.equal(clock.pendingCount(), 1, "re-arms cooldown after trailing emit");
+
+  clock.tick();
+  assert.equal(clock.pendingCount(), 0, "quiet cooldown returns to idle");
+
+  c.push("s1", { n: 4 });
+  assert.deepEqual(emitted, [{ n: 1 }, { n: 3 }, { n: 4 }], "next update after quiet window emits immediately again");
+});

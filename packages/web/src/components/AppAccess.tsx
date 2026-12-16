@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Petter André Sjulstad
 import { useEffect, useState } from "react";
 import { DEFAULT_SHARE_DURATION, SHARE_DURATIONS, type AppViewSharing, type SessionAppsResult, type ShareAppViewResult, type ShareDuration } from "@bivy/core";
-import { controller, useAppState } from "../store/useStore.js";
+import { controller, useAppSelector } from "../store/useStore.js";
 import { writeClipboard } from "../clipboard.js";
 import { Sheet } from "./Sheet.js";
 import { ConfirmDialog } from "./AppDialog.js";
@@ -28,7 +28,7 @@ export function AppAccess({ sessionId, appId, viewId, name, nodeId, address, dis
   sessionId: string; appId: string; viewId: string; name: string; nodeId?: string | null;
   address?: string; disabled?: boolean; onRevoked?: () => void;
 }) {
-  const { connection } = useAppState();
+  const connection = useAppSelector((s) => s.connection);
   const online = (Boolean(nodeId) && !controller.direct && nodeId !== connection.currentNodeId) || connection.status === "online";
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);

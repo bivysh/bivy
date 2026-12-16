@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Petter André Sjulstad
 import { useEffect, useState } from "react";
 import { describeCapabilityState, type CapabilityAgentSummary, type CapabilityPluginSummary, type CapabilityState } from "@bivy/core";
-import { useAppState, controller } from "../store/useStore.js";
+import { useAppSelector, controller } from "../store/useStore.js";
 import { Badge } from "./Badge.js";
 
 function StateChip({ state }: { state: CapabilityState }) {
@@ -121,7 +121,7 @@ function PluginRows({ plugins, theme, online, onChanged }: { plugins: Capability
  * (unlike the Node stats panel, which polls) since this data changes rarely.
  */
 export function MachineCapabilitiesSection({ online }: { online: boolean }) {
-  const { settings: { capabilities } } = useAppState();
+  const capabilities = useAppSelector((s) => s.settings.capabilities);
   const [loading, setLoading] = useState(false);
 
   const refresh = () => {

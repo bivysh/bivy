@@ -195,12 +195,26 @@ export class SessionOrchestrator {
       return;
     }
 
-    const frame: Command = { kind: "session.new", requestId, title: trimmed || undefined, ...port.draftSessionFields(), ...start };
+    const frame: Command = {
+      kind: "session.new",
+      requestId,
+      title: trimmed || undefined,
+      prompt: trimmed || undefined,
+      clientMessageId,
+      ...(files ? { attachments: files } : {}),
+      ...port.draftSessionFields(),
+      ...start,
+    };
     const prompt: PendingSessionPrompt = { text: trimmed, requestId, clientMessageId, attachments: files, frame };
     const runner = port.draftEphemeralRunner();
     if (runner) {
       const provisionalId = `starting-${requestId}`;
       prompt.provisionalId = provisionalId;
+      // Ephemeral runner launches bind the session and send the prompt via their
+      // own launch-and-bind handshake; keep `prompt` off their creation frame.
+      delete prompt.frame.prompt;
+      delete prompt.frame.clientMessageId;
+      delete prompt.frame.attachments;
       // The launch owns this prompt until its exact acknowledgement. The
       // normal chat workflow must not flush it on a broadcast creation reply.
       port.addUserMessage(trimmed, clientMessageId, files);

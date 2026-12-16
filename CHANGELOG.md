@@ -15,8 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`bivy run` terminals come back after the node restarts.** An update, stop or crash no longer ends your live agent terminals: the node reopens each one under the same terminal id, resuming the same conversation. Programs that tell their terminal how to resume (OSC 7577, Program Resume Protocol; Pi 1.7 does) come back with exactly that command. Claude Code, Codex, Grok, Gemini, Qwen and OpenCode come back with their own resume command once the session has a message. Terminals you closed stay closed. `BIVY_RESTORE_RUNS=0` turns it off.
 
 ### Changed
+- **Faster streaming, session switching, and PWA updates.** Assistant streaming now uses leading-edge 50 ms coalescing (~20 fps instead of 250 ms trailing-edge), new sessions dispatch their first prompt in the same round-trip, opening a session reuses its cached history cursor directly instead of fetching transcripts multiple times, selector-based store subscriptions prevent unrelated UI surfaces from re-rendering on every token, and heavy on-demand chunks (Mermaid, Vega, xterm, highlight.js, Settings, Automations) are cached lazily instead of precached on every PWA install/update.
 - **Previews no longer expire while you use them.** Opening a preview used to give your browser one hour, however actively you were reviewing. The hour now counts from your last use: an open preview tab, or any click, keeps it going for up to a day (or until a copied link's own end). Closing it for an hour still ends access.
 - Pi is updated to 1.10.0 (adding `google-ai-ultra` and the Gemini Interactions API for Gemini 4 Neon/Carbon/Hydrogen). When Pi finds a problem in its own setup, such as an invalid `models.json`, the chat now shows it with the session's other warnings instead of only "No models available".
+
+### Fixed
+- **Long chat messages no longer disappear while scrolling on iOS.** Switching `.chat` to a native block scroll container without legacy `-webkit-overflow-scrolling: touch` and removing the `transform` layer from the floating **↑ Prompt / ↓ Latest** bar prevents iOS WebKit compositor tiles from blanking out above the visible passage during touch scrolling.
 
 ## [0.22.30] - 2026-11-27
 

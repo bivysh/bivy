@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Petter André Sjulstad
 import { useEffect, useState } from "react";
 import type { AppOffer, SessionAppOffersResult, SessionAppsResult } from "@bivy/core";
-import { controller, useAppState } from "./store/useStore.js";
+import { controller, useAppSelector } from "./store/useStore.js";
 
 /** Servers usually start mid-turn, so re-scan while the agent works. */
 const WORKING_POLL_MS = 10_000;
@@ -24,7 +24,7 @@ const EMPTY: SessionAppsSnapshot = { published: null, offers: [], noteTimes: [] 
  * turn starts or ends, the app returns to the foreground, the node reports
  * `apps.changed`, and every WORKING_POLL_MS while the agent works. */
 export function useSessionApps(sessionId: string | undefined, working: boolean): SessionAppsSnapshot {
-  const { connection } = useAppState();
+  const connection = useAppSelector((s) => s.connection);
   const online = connection.status === "online";
   // Keyed so a turn starting or ending keeps what's shown while it re-checks,
   // but another session or machine never shows this one's servers.

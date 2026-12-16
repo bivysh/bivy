@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Petter André Sjulstad
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAppState } from "../store/useStore.js";
-import { controller } from "../store/useStore.js";
+import { shallowEqual, useAppSelector, controller } from "../store/useStore.js";
 import { AddNodeSheet } from "./AddNodeSheet.js";
 import { ConfirmDialog } from "./AppDialog.js";
 import { Spinner } from "./Spinner.js";
@@ -20,7 +19,17 @@ import type { TailnetMachine } from "../access.js";
  * there is only one node.
  */
 export function NodeSwitcher() {
-  const { connection: { nodes, currentNodeId, status }, activeSession: { activeSessionId }, sessionIndex: { sessions }, draft } = useAppState();
+  const { nodes, currentNodeId, status, activeSessionId, sessions, draft } = useAppSelector(
+    (s) => ({
+      nodes: s.connection.nodes,
+      currentNodeId: s.connection.currentNodeId,
+      status: s.connection.status,
+      activeSessionId: s.activeSession.activeSessionId,
+      sessions: s.sessionIndex.sessions,
+      draft: s.draft,
+    }),
+    shallowEqual,
+  );
   const cloudMachinesEnabled = EPHEMERAL_MACHINES_ENABLED;
   const [open, setOpen] = useState(false);
   const [ephemeralConfigs, setEphemeralConfigs] = useState<EphemeralNodeConfig[]>([]);
@@ -226,7 +235,7 @@ export function NodeSwitcher() {
  * address, so picking one opens it there; your own devices need no pairing.
  */
 export function TailnetSwitcher() {
-  const { connection: { status } } = useAppState();
+  const status = useAppSelector((s) => s.connection.status);
   const [open, setOpen] = useState(false);
   const [machines, setMachines] = useState<TailnetMachine[] | null>(null);
   const ref = useRef<HTMLDivElement>(null);

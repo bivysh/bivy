@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Petter André Sjulstad
 import { useEffect, useMemo, useState } from "react";
-import { controller, useAppState } from "../store/useStore.js";
+import { controller, shallowEqual, useAppSelector } from "../store/useStore.js";
 import { PickerItem } from "./Sheet.js";
 import { Badge } from "./Badge.js";
 import { NeedsDisclosureError, type DiscoveredNativeSessionDto } from "../store/controller.js";
@@ -69,7 +69,10 @@ function FilterSelect({ id, label, all, options, value, onChange }: {
  * succeeds, so the caller can dismiss Settings onto the freshly-opened session.
  */
 export function ImportSessionContent({ onDone }: { onDone: (sessionId: string) => void }) {
-  const { connection: { nodes, currentNodeId } } = useAppState();
+  const { nodes, currentNodeId } = useAppSelector(
+    (s) => ({ nodes: s.connection.nodes, currentNodeId: s.connection.currentNodeId }),
+    shallowEqual,
+  );
 
   const [nodeId, setNodeId] = useState(currentNodeId ?? "");
   const [providerFilter, setProviderFilter] = useState(ALL);

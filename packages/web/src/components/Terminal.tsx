@@ -12,7 +12,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { CanvasAddon } from "@xterm/addon-canvas";
 import "@xterm/xterm/css/xterm.css";
 import type { RuntimeInfo, ServerEvent } from "@bivy/core";
-import { controller, useAppState } from "../store/useStore.js";
+import { controller, useAppSelector } from "../store/useStore.js";
 import { RenameDialog } from "./AppDialog.js";
 import { TerminalComposer } from "./TerminalComposer.js";
 import { Sheet } from "./Sheet.js";
@@ -385,7 +385,7 @@ export function TerminalOverlay({
 }) {
   // Runtime capabilities (e.g. `sessionDiscovery`) drive whether a run-terminal
   // with no pinned session id can still be continued as a governed chat.
-  const { catalogs: { runtimes } } = useAppState();
+  const runtimes = useAppSelector((s) => s.catalogs.runtimes);
   const mountRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
   const fitRef = useRef<FitAddon | null>(null);

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { MachineInstallInstructions } from "./MachineInstallInstructions.js";
 import { Sheet } from "./Sheet.js";
-import { controller, useAppState } from "../store/useStore.js";
+import { controller, useAppSelector } from "../store/useStore.js";
 
 /**
  * Reached from the node switcher's "Add a node…" entry. Spells out how to
@@ -16,7 +16,7 @@ import { controller, useAppState } from "../store/useStore.js";
  */
 export function AddNodeSheet({ onClose }: { onClose: () => void }) {
   const [enrolledNodeId, setEnrolledNodeId] = useState<string | null>(null);
-  const online = useAppState().connection.nodes.some((node) => node.id === enrolledNodeId && node.online);
+  const online = useAppSelector((s) => s.connection.nodes.some((node) => node.id === enrolledNodeId && node.online));
   useEffect(() => {
     if (!enrolledNodeId) return;
     if (online) {

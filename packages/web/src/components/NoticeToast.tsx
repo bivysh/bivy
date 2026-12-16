@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Petter André Sjulstad
 import { useEffect } from "react";
-import { useAppState, controller } from "../store/useStore.js";
+import { useAppSelector, controller } from "../store/useStore.js";
 import { StatusIcon, Toast } from "./Toast.js";
 
 // A non-blocking success/confirmation toast, styled distinctly from the error
@@ -14,7 +14,7 @@ function dismissDelay(raw: string): number {
 }
 
 export function NoticeToast() {
-  const { presentation: { notice } } = useAppState();
+  const notice = useAppSelector((s) => s.presentation.notice);
 
   useEffect(() => {
     if (!notice) return;
