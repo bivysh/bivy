@@ -648,6 +648,7 @@ function cliAgentInfo(id: string, spec: AgentProfile): RuntimeInfo {
       mcpToolApprovals: acpActive || Boolean(process.env.BIVY_MCP_PROXY),
       modelSelection,
       resume,
+      ...(resume && !acpActive ? { streamingBehaviors: ["steer"] } : {}),
       packages: false,
       fork: nativeStoreFork,
       ...(nativeStoreFork ? { forkTransport: true, forkHistoryImport: true } : {}),

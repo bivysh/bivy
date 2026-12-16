@@ -77,6 +77,8 @@ export interface ToolFormat {
   path?: string;
   /** Basename of `path`, for the compact row label. */
   target?: string;
+  /** Short human summary when the tool supplied one (e.g. `toolSummary`). */
+  summary?: string;
   command?: string;
   query?: string;
   output?: string;
@@ -119,6 +121,14 @@ function basename(path: string): string {
   return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
 }
 
+function compactPath(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  if (trimmed.length <= 40) return path;
+  const parts = trimmed.split(/[\\/]/).filter(Boolean);
+  if (parts.length <= 2) return path;
+  return `${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
+}
+
 export function friendlyVerb(name: string): string {
   const n = String(name || "").toLowerCase();
   if (n === "stderr" || n === "stdout" || n === "agent_output" || n === "agent-output" || n === "agentoutput") return "Agent output";
@@ -128,7 +138,9 @@ export function friendlyVerb(name: string): string {
   if (n.includes("grep") || n.includes("search") || n.includes("find")) return "Searched";
   if (n.includes("ls") || n.includes("list")) return "Listed";
   if (n.includes("web") || n.includes("fetch")) return "Fetched";
-  if (n.includes("bash") || n.includes("shell")) return "Ran";
+  if (n.includes("bash") || n.includes("shell") || n.includes("command") || n === "exec" || n.endsWith("_exec") || n.includes("terminal")) return "Ran";
+  if (n.includes("subagent") || n === "delegate") return "Delegated";
+  if (n === "update_steps" || n === "update_plan") return "Planned";
   return name ? name.charAt(0).toUpperCase() + name.slice(1) : "Tool";
 }
 
@@ -328,15 +340,44 @@ function countOps(ops: DiffOp[]): { added: number; removed: number } {
   return { added, removed };
 }
 
-function pick(input: any, keys: string[]): string | undefined {
+function fieldInsensitive(input: any, keys: string[]): unknown {
+  if (!input || typeof input !== "object") return undefined;
   for (const k of keys) {
-    if (input?.[k] != null && input[k] !== "") return str(input[k]);
+    if (input[k] !== undefined) return input[k];
+  }
+  const lowered = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(input)) {
+    if (v === undefined) continue;
+    const lk = k.toLowerCase();
+    if (!lowered.has(lk)) lowered.set(lk, v);
+  }
+  for (const k of keys) {
+    const v = lowered.get(k.toLowerCase());
+    if (v !== undefined) return v;
   }
   return undefined;
 }
 
-const OLD_KEYS = ["oldText", "oldString", "old_string", "old", "before"];
-const NEW_KEYS = ["newText", "newString", "new_string", "new", "after"];
+function pick(input: any, keys: string[]): string | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  for (const k of keys) {
+    if (input[k] != null && input[k] !== "") return str(input[k]);
+  }
+  const lowered = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(input)) {
+    if (v == null || v === "") continue;
+    const lk = k.toLowerCase();
+    if (!lowered.has(lk)) lowered.set(lk, v);
+  }
+  for (const k of keys) {
+    const v = lowered.get(k.toLowerCase());
+    if (v != null && v !== "") return str(v);
+  }
+  return undefined;
+}
+
+const OLD_KEYS = ["oldText", "oldString", "old_string", "old", "before", "target"];
+const NEW_KEYS = ["newText", "newString", "new_string", "new", "after", "replacement"];
 
 const DIFF_KEYS = ["unified_diff", "unifiedDiff", "diff", "patch"];
 
@@ -382,11 +423,14 @@ function diffTextSides(e: any): { oldText: string; newText: string } | undefined
  *  carrying diff text) into diff hunks.
  *  Summary callers can skip line counting; added/removed then remain zero. */
 export function editHunks(input: any, diffStats = true): DiffHunk[] {
-  const list: any[] = Array.isArray(input?.edits)
-    ? input.edits
-    : Array.isArray(input?.replacements)
-      ? input.replacements
-      : changeList(input?.changes) ?? [input];
+  const editsArr = fieldInsensitive(input, ["edits"]);
+  const replacementsArr = fieldInsensitive(input, ["replacements"]);
+  const changesVal = fieldInsensitive(input, ["changes"]);
+  const list: any[] = Array.isArray(editsArr)
+    ? editsArr
+    : Array.isArray(replacementsArr)
+      ? replacementsArr
+      : changeList(changesVal) ?? [input];
   const hunks: DiffHunk[] = [];
   for (const e of list) {
     let oldText = pick(e, OLD_KEYS) ?? "";
@@ -409,13 +453,14 @@ export function formatTool(name: string, input: unknown, detail?: ToolCallDetail
   const n = String(name || "").toLowerCase();
   const inp: any = input && typeof input === "object" ? input : {};
   const verb = friendlyVerb(n);
-  const path = pick(inp, ["path", "file", "filePath", "file_path", "pathname"]);
-  const command = pick(inp, ["command", "cmd", "shell"]);
+  const path = pick(inp, ["path", "file", "filePath", "file_path", "pathname", "targetFile", "target_file"]);
+  const command = pick(inp, ["command", "commandLine", "command_line", "cmd", "shell"]);
+  const summary = pick(inp, ["toolSummary", "tool_summary"]);
   const query = clip(pick(inp, ["query", "q", "pattern", "search"]), 120);
   const output = pick(inp, ["output", "stdout", "stderr", "message", "delta"]);
   const stream = pick(inp, ["stream"]);
   const isAgentOutput = verb === "Agent output";
-  const title = isAgentOutput ? "Agent output" : command || n.includes("bash") || n.includes("shell") ? "Bash" : verb === "Tool" ? String(name || "Tool") : friendlyVerb(n);
+  const title = isAgentOutput ? "Agent output" : command || n.includes("bash") || n.includes("shell") || verb === "Ran" ? "Bash" : verb === "Tool" ? String(name || "Tool") : friendlyVerb(n);
 
   let diffs: DiffHunk[] = [];
   let edits: number | undefined;
@@ -442,6 +487,7 @@ export function formatTool(name: string, input: unknown, detail?: ToolCallDetail
     title,
     path,
     target: path ? basename(path) : undefined,
+    ...(summary ? { summary: oneLine(summary, 120) } : {}),
     command,
     query: query || undefined,
     output,
@@ -507,9 +553,10 @@ export function toolHasError(detail?: ToolCallDetail): boolean {
   return Boolean(detail?.result?.isError || (typeof detail?.result?.exitCode === "number" && detail.result.exitCode !== 0));
 }
 
-/** One-line label for a tool row: command, else path/target, else query. */
+/** One-line label for a tool row: summary/command, else compact path/target, else query. */
 export function toolRowLabel(f: ToolFormat): string {
-  return oneLine(f.command || f.path || f.target || f.query || f.output, 120);
+  const pathLabel = f.path ? compactPath(f.path) : undefined;
+  return oneLine(f.summary || f.command || pathLabel || f.target || f.query || f.output, 120);
 }
 
 /** Plain-language summary of a batch of tools, e.g. "Read 2 files, ran a command". */

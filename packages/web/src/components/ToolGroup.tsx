@@ -163,6 +163,12 @@ function ToolDetail({ tool, f, subSteps = 0, onAskFix }: { tool: ToolActivity; f
           </div>
         </div>
       )}
+      {f.summary && (
+        <div className="tool-detail-block">
+          <div className="tool-detail-label">Summary</div>
+          <div className="tool-detail-value">{f.summary}</div>
+        </div>
+      )}
       {f.path && (
         <div className="tool-detail-block">
           <div className="tool-detail-label">File</div>

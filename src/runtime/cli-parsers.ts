@@ -35,6 +35,9 @@ export interface CliParser {
   onClose(code: number | null, stderr: string): RuntimeEvent[];
   /** The conversation messages to persist for history (built at close). */
   messages(): RuntimeMessage[];
+  /** Preserve partial assistant output and tool calls when a turn is
+   *  interrupted mid-flight (e.g. steering) without emitting turn_end/agent_end. */
+  sealPartial?(): { messages: RuntimeMessage[]; text: string };
   /** Best-effort token/cost usage parsed from the agent's own output, or undefined. */
   usage?(): UsageSnapshot | undefined;
   /** Native conversation reference learned from structured output. A fresh
@@ -201,6 +204,41 @@ class TurnAccumulator {
     events.push({ type: "tool_call", toolName: name, input, toolCallId: callId, ...(detail ? { detail } : {}) });
   }
 
+  /** Update an already-started tool call once late-arriving parameters land
+   *  (e.g. a stream whose first ACTIVE frame has empty parameters and a later
+   *  ACTIVE/DONE frame populates them). Updates both the persisted content
+   *  block and emits a live tool_execution_update so clients refresh the row. */
+  updateToolUse(id: string, name: string, input: unknown, events: RuntimeEvent[]) {
+    if (!id) return;
+    traceToolPayload({ phase: "call", context: this.toolContext, name, callId: id, payload: input });
+    const detail = mapToolCall(name, input, this.toolContext);
+    if (detail) this.details.set(id, detail);
+    for (let i = this.content.length - 1; i >= 0; i--) {
+      const block = this.content[i];
+      if (block?.type === "tool_use" && block.id === id) {
+        this.content[i] = { ...block, name, input: input ?? {}, ...(detail ? { detail } : {}) };
+        break;
+      }
+    }
+    events.push({ type: "tool_execution_update", toolName: name, toolCallId: id, input, ...(detail ? { detail } : {}) });
+  }
+
+  /** Snapshot accumulated partial text and tool calls without finalizing the
+   *  turn (used when mid-turn steering interrupts a running subprocess). */
+  sealPartial(): { messages: RuntimeMessage[]; text: string } {
+    if (this.ended) return { messages: this.out, text: this.text };
+    this.ended = true;
+    const hadTools = this.content.length > 0 || this.toolResults.length > 0;
+    if (hadTools) {
+      this.flushPendingText();
+      if (this.content.length) this.out.push({ role: "assistant", content: this.content });
+      if (this.toolResults.length) this.out.push({ role: "user", content: this.toolResults });
+    } else if (this.text) {
+      this.out.push({ role: "assistant", content: this.text });
+    }
+    return { messages: this.out, text: this.text };
+  }
+
   addToolResult(toolUseId: string, name: string, content: unknown, events: RuntimeEvent[], isError = false) {
     // Prefer the explicit id. Otherwise close the oldest open call, which is
     // the only generally safe correlation available from an id-less stream.
@@ -304,6 +342,7 @@ export function bivyProtocolParser(): CliParser {
       return events;
     },
     messages: () => acc.history(),
+    sealPartial: () => acc.sealPartial(),
     usage: () => acc.usageSnapshot,
     sessionRef: () => sessionRef,
   };
@@ -362,6 +401,7 @@ export function claudeStreamJsonParser(): CliParser {
       return events;
     },
     messages: () => acc.history(),
+    sealPartial: () => acc.sealPartial(),
     sessionRef: () => sessionRef,
   };
 }
@@ -504,6 +544,7 @@ export function codexJsonParser(): CliParser {
       return events;
     },
     messages: () => acc.history(),
+    sealPartial: () => acc.sealPartial(),
     usage: () => acc.usageSnapshot,
     sessionRef: () => sessionRef,
   };
@@ -566,6 +607,7 @@ export function gooseStreamJsonParser(): CliParser {
       return events;
     },
     messages: () => acc.history(),
+    sealPartial: () => acc.sealPartial(),
     usage: () => acc.usageSnapshot,
     sessionRef: () => sessionRef,
   };
@@ -612,6 +654,7 @@ export function geminiJsonParser(): CliParser {
       return events;
     },
     messages: () => acc.history(),
+    sealPartial: () => acc.sealPartial(),
     usage: () => acc.usageSnapshot,
     sessionRef: () => sessionRef,
   };
@@ -634,8 +677,22 @@ export function antigravityStreamJsonParser(): CliParser {
   let sawText = false;
   let rawBuffer = "";
   const startedTools = new Set<string>();
+  const populatedTools = new Set<string>();
   const finishedTools = new Set<string>();
   let toolSeq = 0;
+
+  const parseParams = (raw: unknown): Record<string, unknown> => {
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
+    if (typeof raw === "string" && raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+      } catch {
+        // leave unparseable string ignored
+      }
+    }
+    return {};
+  };
 
   return {
     onLine(line) {
@@ -667,15 +724,30 @@ export function antigravityStreamJsonParser(): CliParser {
         if (stepType === "agent_response" && typeof step.text_delta === "string" && step.text_delta) {
           acc.appendText(step.text_delta, events);
           sawText = true;
+        } else if (stepType === "thinking" || stepType === "thought" || stepType === "reasoning" || stepType === "planner_thought") {
+          const thought = typeof step.text_delta === "string"
+            ? step.text_delta
+            : typeof step.thinking_delta === "string"
+              ? step.thinking_delta
+              : typeof step.text === "string"
+                ? step.text
+                : "";
+          if (thought) acc.appendReasoning(thought, events);
         } else if (stepType === "tool") {
           const info = (step.tool_info && typeof step.tool_info === "object"
             ? step.tool_info
             : {}) as Record<string, unknown>;
           const toolName = String(info.name ?? step.tool_name ?? "tool");
           const toolId = typeof step.step_index === "number" ? `agy-step-${step.step_index}` : `agy-tool-${++toolSeq}`;
+          const params = parseParams(info.parameters ?? info.arguments ?? info.input ?? step.parameters);
+          const hasParams = Object.keys(params).length > 0;
           if (!startedTools.has(toolId)) {
             startedTools.add(toolId);
-            acc.addToolUse(toolId, toolName, info.parameters ?? {}, events);
+            if (hasParams) populatedTools.add(toolId);
+            acc.addToolUse(toolId, toolName, params, events);
+          } else if (hasParams && !populatedTools.has(toolId)) {
+            populatedTools.add(toolId);
+            acc.updateToolUse(toolId, toolName, params, events);
           }
           const state = String(step.state ?? "").toUpperCase();
           const hasResult = state === "DONE" || info.output !== undefined || info.error !== undefined;
@@ -722,6 +794,7 @@ export function antigravityStreamJsonParser(): CliParser {
       return events;
     },
     messages: () => acc.history(),
+    sealPartial: () => acc.sealPartial(),
     usage: () => acc.usageSnapshot,
     sessionRef: () => sessionRef,
   };
@@ -968,6 +1041,7 @@ export function genericStreamJsonParser(): CliParser {
       return events;
     },
     messages: () => acc.history(),
+    sealPartial: () => acc.sealPartial(),
     usage: () => acc.usageSnapshot,
   };
 }
@@ -1018,6 +1092,7 @@ export function genericJsonParser(): CliParser {
       return events;
     },
     messages: () => acc.history(),
+    sealPartial: () => acc.sealPartial(),
     usage: () => acc.usageSnapshot,
   };
 }
