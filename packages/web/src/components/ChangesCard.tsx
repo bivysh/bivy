@@ -7,7 +7,7 @@ import { diffOps } from "@bivy/core";
 import { DiffView, type DiffMode } from "./DiffView.js";
 import { buildFileTree, reviewStates, reviewStateLabel, type FileTreeNode } from "../fileTree.js";
 import { controller } from "../store/useStore.js";
-import { buildChangeSetReviewPrompt, buildFileReviewPrompt } from "../changeReviewPrompt.js";
+import { buildChangeSetReviewPrompt, buildFileReviewPrompt, type DiffLineNote } from "../changeReviewPrompt.js";
 
 // Universal Agent Harness — the changed-file review surface (C3).
 //
@@ -48,10 +48,23 @@ export function relTime(ms: number): string {
   return `${h}h ago`;
 }
 
-function FileRow({ file, mode }: { file: HarnessFileChange; mode: DiffMode }) {
+function FileRow({
+  file,
+  mode,
+  notes,
+  onAddNote,
+  onRemoveNote,
+}: {
+  file: HarnessFileChange;
+  mode: DiffMode;
+  notes?: readonly DiffLineNote[];
+  onAddNote?: (note: Omit<DiffLineNote, "id">) => void;
+  onRemoveNote?: (id: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const { added, removed } = useMemo(() => countLines(file), [file]);
+  const noteCount = useMemo(() => (notes ? notes.filter((n) => n.path === file.path).length : 0), [notes, file.path]);
   const revert = () => {
     // Pre-turn content is the diff's own oldText; an added file reverts to removal.
     setBusy(true);
@@ -64,6 +77,7 @@ function FileRow({ file, mode }: { file: HarnessFileChange; mode: DiffMode }) {
         <button type="button" className="changes-file-open" onClick={() => setOpen((v) => !v)}>
           <span className="changes-file-glyph" aria-hidden>{STATUS_GLYPH[file.status]}</span>
           <span className="changes-file-path">{file.path}</span>
+          {noteCount > 0 && <Badge tone="accent" variant="soft">{noteCount}</Badge>}
           {(added > 0 || removed > 0) && (
             <span className="changes-file-stat">
               {added > 0 && <span className="add">+{added}</span>}
@@ -79,7 +93,14 @@ function FileRow({ file, mode }: { file: HarnessFileChange; mode: DiffMode }) {
         </span>
       </div>
       {open && !file.binary && (
-        <DiffView hunks={[{ oldText: file.oldText, newText: file.newText, added, removed, label: file.path }]} mode={mode} />
+        <DiffView
+          hunks={[{ oldText: file.oldText, newText: file.newText, added, removed, label: file.path }]}
+          mode={mode}
+          filePath={file.path}
+          notes={notes}
+          onAddNote={onAddNote}
+          onRemoveNote={onRemoveNote}
+        />
       )}
       {open && file.binary && <div className="changes-binary">Binary file — not shown.</div>}
     </div>
@@ -87,11 +108,27 @@ function FileRow({ file, mode }: { file: HarnessFileChange; mode: DiffMode }) {
 }
 
 /** Render the directory tree; files carry a per-file DiffView + actions. */
-export function TreeNode({ node, byPath, mode, depth }: { node: FileTreeNode; byPath: Map<string, HarnessFileChange>; mode: DiffMode; depth: number }) {
+export function TreeNode({
+  node,
+  byPath,
+  mode,
+  depth,
+  notes,
+  onAddNote,
+  onRemoveNote,
+}: {
+  node: FileTreeNode;
+  byPath: Map<string, HarnessFileChange>;
+  mode: DiffMode;
+  depth: number;
+  notes?: readonly DiffLineNote[];
+  onAddNote?: (note: Omit<DiffLineNote, "id">) => void;
+  onRemoveNote?: (id: string) => void;
+}) {
   const [open, setOpen] = useState(true);
   if (node.type === "file") {
     const file = byPath.get(node.path);
-    return file ? <div style={{ paddingLeft: depth * 12 }}><FileRow file={file} mode={mode} /></div> : null;
+    return file ? <div style={{ paddingLeft: depth * 12 }}><FileRow file={file} mode={mode} notes={notes} onAddNote={onAddNote} onRemoveNote={onRemoveNote} /></div> : null;
   }
   return (
     <div className="changes-dir">
@@ -100,7 +137,7 @@ export function TreeNode({ node, byPath, mode, depth }: { node: FileTreeNode; by
         <span className="changes-dir-name">{node.name}/</span>
       </button>
       {open && node.children?.map((child) => (
-        <TreeNode key={child.path} node={child} byPath={byPath} mode={mode} depth={depth + 1} />
+        <TreeNode key={child.path} node={child} byPath={byPath} mode={mode} depth={depth + 1} notes={notes} onAddNote={onAddNote} onRemoveNote={onRemoveNote} />
       ))}
     </div>
   );

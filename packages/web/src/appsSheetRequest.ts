@@ -3,7 +3,13 @@
 
 /** What the Apps sheet opens at: a session's apps, one app, or straight into a
  *  view (a web view on `path` or in a `scenario`; a backend view at `item`, a request or query). */
-export type AppsSheetRequest = { sessionId: string; appId?: string; openView?: { viewId: string; path?: string; scenario?: string; item?: string } };
+export type AppsSheetRequest = {
+  sessionId: string;
+  appId?: string;
+  openView?: { viewId: string; path?: string; scenario?: string; item?: string };
+  /** Auto-adopt and open this detected workspace server port on load (1-tap Preview). */
+  openOfferPort?: number;
+};
 
 type Listener = (request: AppsSheetRequest) => void;
 const listeners = new Set<Listener>();

@@ -8,7 +8,7 @@
 // group drawing the whole set, with "Use this" to go on from one result.
 
 import type { DelegationCard as Card } from "@bivy/core";
-import { controller, useAppState } from "../store/useStore.js";
+import { controller, shallowEqual, useAppSelector } from "../store/useStore.js";
 
 const STATUS: Record<string, { label: string; tone?: string }> = {
   pending: { label: "Queued", tone: "accent" },
@@ -22,8 +22,9 @@ const STATUS: Record<string, { label: string; tone?: string }> = {
 };
 
 function useTarget(card: Card): { agent: string; label: string } {
-  const state = useAppState();
-  const agent = card.agent ? state.catalogs.runtimes.find((rt) => rt.id === card.agent)?.displayName || card.agent : "Default agent";
+  const agent = useAppSelector((s) =>
+    card.agent ? s.catalogs.runtimes.find((rt) => rt.id === card.agent)?.displayName || card.agent : "Default agent",
+  );
   return { agent, label: card.machine ? `${agent} @ ${card.machine}` : agent };
 }
 
@@ -81,10 +82,15 @@ function Member({ card }: { card: Card }) {
 }
 
 export function DelegationCard({ delegation }: { delegation: Card }) {
-  const state = useAppState();
+  const members = useAppSelector(
+    (s) =>
+      delegation.group
+        ? s.activeSession.transcript.flatMap((entry) => entry.delegation && entry.delegation.group === delegation.group ? [entry.delegation] : [])
+        : [],
+    shallowEqual,
+  );
   const target = useTarget(delegation);
   if (delegation.group) {
-    const members = state.activeSession.transcript.flatMap((entry) => entry.delegation && entry.delegation.group === delegation.group ? [entry.delegation] : []);
     if (members[0]?.id !== delegation.id) return null;
     const settled = members.filter((m) => ["succeeded", "failed", "cancelled"].includes(m.status)).length;
     return (

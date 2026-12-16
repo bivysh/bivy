@@ -1035,6 +1035,48 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 .diff-word { background: transparent; color: inherit; border-radius: 2px; padding: 0 1px; }
 .diff-line.add .diff-word, .diff-side.add .diff-word { background: color-mix(in srgb, var(--ok) 28%, transparent); }
 .diff-line.del .diff-word, .diff-side.del .diff-word { background: color-mix(in srgb, var(--danger) 28%, transparent); }
+.diff-comment-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%; padding: 0; border: 0; background: transparent;
+  color: inherit; font: inherit; cursor: pointer;
+}
+.diff-comment-btn .diff-gutter-plus { display: none; font-weight: var(--weight-bold); color: var(--accent); }
+.diff-line:hover .diff-comment-btn .diff-gutter-sign,
+.diff-comment-btn:focus-visible .diff-gutter-sign { display: none; }
+.diff-line:hover .diff-comment-btn .diff-gutter-plus,
+.diff-comment-btn:focus-visible .diff-gutter-plus { display: inline; }
+.diff-notes-slot {
+  display: flex; flex-direction: column; gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-sans);
+  white-space: normal;
+}
+.diff-note-chip {
+  display: flex; align-items: baseline; gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: var(--text-xs);
+  color: var(--ink);
+}
+.diff-note-loc { font-family: var(--font-mono); color: var(--accent); font-weight: var(--weight-semibold); flex: none; }
+.diff-note-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.diff-note-remove {
+  flex: none; border: 0; background: transparent; color: var(--muted);
+  cursor: pointer; padding: 0 var(--space-1); font-size: var(--text-sm); line-height: 1;
+}
+.diff-note-remove:hover { color: var(--ink); }
+.diff-note-editor { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.diff-note-input {
+  flex: 1; min-width: 160px; padding: 6px 10px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--ink); font: inherit; font-size: var(--text-sm);
+}
+.diff-note-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* ---- Working row ---- */
 .working-row { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
@@ -3461,6 +3503,14 @@ p.setup-note .btn.link { min-height: 44px; margin-block: calc((1lh - 44px) / 2);
 .session-changes-turn-title { flex: 1; font-size: 13px; font-weight: 600; }
 .session-changes-turn-time { font-size: 11px; opacity: 0.55; white-space: nowrap; }
 .session-changes-turn-body { padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+.session-changes-notes-bar {
+  position: sticky; bottom: 0; z-index: var(--z-sticky);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  margin-top: var(--space-3); padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-md);
+  background: var(--surface); box-shadow: var(--shadow-md);
+}
+.session-changes-notes-count { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--ink); }
 
 /* Artifacts sheet (components/ArtifactsSheet.tsx) — agent-sent attachments,
    user uploads, and resolved inline images grouped by kind. */

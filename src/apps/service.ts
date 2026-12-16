@@ -75,6 +75,9 @@ const NO_PINS: PinSink = { publish: (pin) => pin };
  * and it stays open rather than being answered wrongly. */
 const PIN_SHOT_WIDTH = 390;
 const PIN_WIDTH_TOLERANCE = 0.1;
+const PIN_WIDTH_MIN = 320;
+const PIN_WIDTH_MAX = 2560;
+const MAX_EXTRA_PIN_WIDTHS = 2;
 /** How long a drawn picture is kept for the pin that may follow it. */
 const MARK_TTL_MS = 10 * 60_000;
 /** One agent run (a prompt until the agent stops) in a session. */
@@ -83,6 +86,8 @@ interface Run {
   start: Map<string, number>;
   /** The page before the run, per view: what a visual change is measured against. */
   baseline: Map<string, Buffer>;
+  /** Additional baselines at non-390 viewport widths for open desktop/tablet pins (`${viewId}:${width}`). */
+  pinBaselines: Map<string, Buffer>;
   /** Review card per app in this run, updated in place. */
   reviews: Map<string, string>;
   muted: boolean;
@@ -204,33 +209,55 @@ export class AppService {
       if (entry?.view.kind === "web") await this.shotOf(entry);
     }
   }
-  /** A phone-width screenshot of a page at the view's current revision: one
-   * already taken (Compare's after-turn shot), one in progress, or a new one.
-   * Undefined when it fails; a card then goes without a picture. */
-  private shotOf(entry: RegisteredView, page = entry.lastPath ?? "/"): Promise<Buffer | undefined> {
+  /** A screenshot of a page at the view's current revision and requested width:
+   * one already taken (Compare's after-turn shot), one in progress, or a new
+   * one. Undefined when it fails; a card then goes without a picture. */
+  private shotOf(entry: RegisteredView, page = entry.lastPath ?? "/", width = PIN_SHOT_WIDTH): Promise<Buffer | undefined> {
     const revision = entry.revision;
-    const taken = [...entry.shots ?? []].reverse().find((shot) => shot.revision === revision && (shot.path ?? "/") === page);
+    const taken = [...entry.shots ?? []].reverse().find((shot) => shot.revision === revision && (shot.path ?? "/") === page && (shot.width ?? PIN_SHOT_WIDTH) === width);
     if (taken) return Promise.resolve(taken.png);
-    const key = `${entry.view.id}:${revision}:${page}`;
+    const key = `${entry.view.id}:${revision}:${page}:${width}`;
     let pending = this.inflight.get(key);
     if (pending) return pending;
     pending = (async () => {
       await this.windowShown(entry).catch(() => {});
-      const outDir = path.join(os.tmpdir(), "bivy-shots", "compare", entry.view.id);
-      const run = this.shooting.catch(() => {}).then(() => this.screenshots.take([entry], { widths: [390], themes: ["light"], path: page }, outDir));
+      const outDir = path.join(os.tmpdir(), "bivy-shots", "compare", `${entry.view.id}-${width}`);
+      const run = this.shooting.catch(() => {}).then(() => this.screenshots.take([entry], { widths: [width], themes: ["light"], path: page }, outDir));
       this.shooting = run;
       try {
         const [shot] = await run;
         if (!shot) return undefined;
         const png = fs.readFileSync(shot.file);
         fs.rmSync(outDir, { recursive: true, force: true });
-        entry.shots = [...(entry.shots ?? []), { revision, at: Date.now(), png, path: page }].slice(-COMPARE_KEEP);
+        if (width === PIN_SHOT_WIDTH) {
+          entry.shots = [...(entry.shots ?? []), { revision, at: Date.now(), png, path: page, width }].slice(-COMPARE_KEEP);
+        }
         return png;
       } catch { return undefined; /* a failed shot just leaves Compare without this turn */ }
       finally { this.inflight.delete(key); }
     })();
     this.inflight.set(key, pending);
     return pending;
+  }
+
+  /** Capture width for a pin: default 390px when close, else its clamped viewport width. */
+  private pinCaptureWidth(pin: AppPin): number {
+    const raw = pin.viewport.width;
+    if (Math.abs(raw - PIN_SHOT_WIDTH) <= PIN_SHOT_WIDTH * PIN_WIDTH_TOLERANCE) return PIN_SHOT_WIDTH;
+    return Math.min(PIN_WIDTH_MAX, Math.max(PIN_WIDTH_MIN, Math.round(raw)));
+  }
+
+  /** Distinct non-phone capture widths needed by open pins on this view (capped). */
+  private extraPinWidths(viewId: string): number[] {
+    const widths: number[] = [];
+    for (const pin of this.pins) {
+      if (pin.viewId !== viewId || pin.state !== "open") continue;
+      const w = this.pinCaptureWidth(pin);
+      if (w === PIN_SHOT_WIDTH || widths.includes(w)) continue;
+      widths.push(w);
+      if (widths.length >= MAX_EXTRA_PIN_WIDTHS) break;
+    }
+    return widths;
   }
 
   private hasOpenPins(viewId: string): boolean {
@@ -249,13 +276,20 @@ export class AppService {
    * exists yet — after the first run, the last run's screenshot serves. */
   runStarted(sessionId: string): Promise<void> {
     const views = this.reviewable(sessionId);
-    const run: Run = { start: new Map(views.map((entry) => [entry.view.id, entry.revision])), baseline: new Map(), reviews: new Map(), muted: false, ended: false };
+    const run: Run = { start: new Map(views.map((entry) => [entry.view.id, entry.revision])), baseline: new Map(), pinBaselines: new Map(), reviews: new Map(), muted: false, ended: false };
     this.runs.set(sessionId, run);
     if (this.backend.views(sessionId).length) run.backend = this.backend.baseline(sessionId).catch(() => {});
     // Settles when the backend's "before" is taken (tests wait on it; the server doesn't need to).
     const ready = run.backend ?? Promise.resolve();
     if (!this.screenshots.enabled()) return ready;
-    for (const entry of views) void this.shotOf(entry).then((png) => { if (png && entry.revision === run.start.get(entry.view.id)) run.baseline.set(entry.view.id, png); });
+    for (const entry of views) {
+      void this.shotOf(entry).then((png) => { if (png && entry.revision === run.start.get(entry.view.id)) run.baseline.set(entry.view.id, png); });
+      for (const width of this.extraPinWidths(entry.view.id)) {
+        void this.shotOf(entry, entry.lastPath ?? "/", width).then((png) => {
+          if (png && entry.revision === run.start.get(entry.view.id)) run.pinBaselines.set(`${entry.view.id}:${width}`, png);
+        });
+      }
+    }
     return ready;
   }
   /** The run ended (done, or waiting for the user). Views whose revision
@@ -281,7 +315,7 @@ export class AppService {
       // turning cards off means "stop showing me the app", not "forget what I
       // asked for".
       const after = cards || this.hasOpenPins(entry.view.id) ? await this.shotOf(entry) : undefined;
-      await this.resolvePins(entry, before, after);
+      await this.resolvePins(entry, before, after, run.pinBaselines);
       if (!cards) continue;
       const change = before && after ? visualChange(before, after) : undefined;
       // A card the agent presented earlier in the run is refreshed if the page changed since.
@@ -692,27 +726,43 @@ export class AppService {
    * "gone" when what a pin named is no longer on the page; "changed" when the
    * pixels it marked differ from before the run. A run that changed nothing
    * there leaves the pin open: it has not been answered. */
-  private async resolvePins(entry: RegisteredView, before: Buffer | undefined, after: Buffer | undefined): Promise<void> {
+  private async resolvePins(entry: RegisteredView, before: Buffer | undefined, after: Buffer | undefined, pinBaselines?: Map<string, Buffer>): Promise<void> {
     const open = this.pins.filter((pin) => pin.viewId === entry.view.id && pin.state === "open");
     if (!open.length) return;
-    const selectors = [...new Set(open.flatMap((pin) => pin.selectors))];
-    let missing: string[] | undefined;
-    if (selectors.length && this.screenshots.enabled()) {
-      const outDir = path.join(os.tmpdir(), "bivy-shots", "pins", entry.view.id);
-      try {
-        const run = this.shooting.catch(() => {}).then(() => this.screenshots.take([entry], { widths: [PIN_SHOT_WIDTH], themes: ["light"], path: entry.lastPath ?? "/", selectors }, outDir));
-        this.shooting = run;
-        missing = (await run)[0]?.missing;
-      } catch { /* no answer is not an answer: the pins stay open */ }
-      finally { fs.rmSync(outDir, { recursive: true, force: true }); }
-    }
+    const byWidth = new Map<number, AppPin[]>();
     for (const pin of open) {
-      if (missing && pin.selectors.length && pin.selectors.every((selector) => missing!.includes(selector))) { this.updatePin(pin, "gone"); continue; }
-      if (!before || !after || pin.path !== (entry.lastPath ?? "/")) continue;
-      // A pin marked at a very different width sat on a different layout.
-      if (Math.abs(pin.viewport.width - PIN_SHOT_WIDTH) > PIN_SHOT_WIDTH * PIN_WIDTH_TOLERANCE) continue;
-      const change = regionChange(before, after, pin.region, pngSize(after).width / pin.viewport.width);
-      if (change !== undefined && change > PIN_CHANGE) this.updatePin(pin, "changed");
+      const w = this.pinCaptureWidth(pin);
+      const list = byWidth.get(w) ?? [];
+      list.push(pin);
+      byWidth.set(w, list);
+    }
+    const page = entry.lastPath ?? "/";
+    for (const [width, group] of byWidth) {
+      const selectors = [...new Set(group.flatMap((pin) => pin.selectors))];
+      let missing: string[] | undefined;
+      if (selectors.length && this.screenshots.enabled()) {
+        const outDir = path.join(os.tmpdir(), "bivy-shots", "pins", `${entry.view.id}-${width}`);
+        try {
+          const run = this.shooting.catch(() => {}).then(() => this.screenshots.take([entry], { widths: [width], themes: ["light"], path: page, selectors }, outDir));
+          this.shooting = run;
+          missing = (await run)[0]?.missing;
+        } catch { /* no answer is not an answer: the pins stay open */ }
+        finally { fs.rmSync(outDir, { recursive: true, force: true }); }
+      }
+      const groupBefore = width === PIN_SHOT_WIDTH ? before : pinBaselines?.get(`${entry.view.id}:${width}`);
+      const groupAfter = width === PIN_SHOT_WIDTH
+        ? after
+        : groupBefore && this.screenshots.enabled()
+          ? await this.shotOf(entry, page, width)
+          : undefined;
+      for (const pin of group) {
+        if (missing && pin.selectors.length && pin.selectors.every((selector) => missing!.includes(selector))) { this.updatePin(pin, "gone"); continue; }
+        if (!groupBefore || !groupAfter || pin.path !== page) continue;
+        // A pin marked at a very different width sat on a different layout.
+        if (Math.abs(pin.viewport.width - width) > width * PIN_WIDTH_TOLERANCE) continue;
+        const change = regionChange(groupBefore, groupAfter, pin.region, pngSize(groupAfter).width / pin.viewport.width);
+        if (change !== undefined && change > PIN_CHANGE) this.updatePin(pin, "changed");
+      }
     }
   }
   /** The managed server's output, as an attachable terminal (starts it if needed). */

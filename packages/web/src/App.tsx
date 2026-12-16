@@ -1296,7 +1296,7 @@ export function App() {
             )}
 
             {appsSheet && !sidePane.wide && appsSheet.sessionId === activeSession?.sessionId && (
-              <AppsSheet key={`${appsSheet.sessionId}:${appsSheet.appId ?? ""}:${appsSheet.openView?.viewId ?? ""}:${appsSheet.openView?.scenario ?? ""}`} {...appsSheet} onClose={() => setAppsSheet(null)} />
+              <AppsSheet key={`${appsSheet.sessionId}:${appsSheet.appId ?? ""}:${appsSheet.openView?.viewId ?? ""}:${appsSheet.openView?.scenario ?? ""}:${appsSheet.openOfferPort ?? ""}`} {...appsSheet} onClose={() => setAppsSheet(null)} />
             )}
 
             {forkSheetOpen && activeSession && (
@@ -1353,7 +1353,16 @@ export function App() {
                   apps={liveApps.published ?? apps.length}
                   serverPorts={liveApps.offers.map((offer) => offer.port)}
                   newNotes={newNotes}
-                  onOpen={() => { if (!sidePane.show("apps")) setAppsSheet({ sessionId: activeSession.sessionId }); }}
+                  onOpen={() => {
+                    const publishedCount = liveApps.published ?? apps.length;
+                    const singlePort = publishedCount === 0 && liveApps.offers.length === 1 ? liveApps.offers[0]!.port : undefined;
+                    if (singlePort) {
+                      setAppsSheet({ sessionId: activeSession.sessionId, openOfferPort: singlePort });
+                      sidePane.show("apps");
+                      return;
+                    }
+                    if (!sidePane.show("apps")) setAppsSheet({ sessionId: activeSession.sessionId });
+                  }}
                 />
               )}
             </div>
@@ -1397,6 +1406,7 @@ export function App() {
             <SessionChangesSheet
               docked
               history={state.activeSession.changesHistory}
+              github={state.activeSession.github}
               checks={activeSession ? runEvidence.get(activeSession.sessionId)?.checks?.map((c) => ({ name: c.name, status: c.status })) : undefined}
               onClose={() => setChangesView(false)}
               onComposerFilled={() => setChangesView(false)}
@@ -1429,6 +1439,7 @@ export function App() {
             <SessionChangesSheet
               docked
               history={state.activeSession.changesHistory}
+              github={state.activeSession.github}
               checks={runEvidence.get(activeSession.sessionId)?.checks?.map((c) => ({ name: c.name, status: c.status }))}
               onClose={() => sidePane.setTab(null)}
             />
@@ -1438,7 +1449,7 @@ export function App() {
           )}
           {paneTab === "apps" && (() => {
             const request = appsSheet?.sessionId === activeSession.sessionId ? appsSheet : { sessionId: activeSession.sessionId };
-            return <AppsSheet docked key={`${request.sessionId}:${request.appId ?? ""}:${request.openView?.viewId ?? ""}:${request.openView?.scenario ?? ""}`} {...request} onClose={() => setAppsSheet(null)} />;
+            return <AppsSheet docked key={`${request.sessionId}:${request.appId ?? ""}:${request.openView?.viewId ?? ""}:${request.openView?.scenario ?? ""}:${request.openOfferPort ?? ""}`} {...request} onClose={() => setAppsSheet(null)} />;
           })()}
           {paneTab === "artifacts" && (
             <ArtifactsSheet docked artifacts={artifacts} onClose={() => sidePane.setTab(null)} />

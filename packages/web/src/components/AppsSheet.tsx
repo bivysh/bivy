@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Petter André Sjulstad
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { AppOffer, AppView, OpenAppViewResult, ReviewCardMode, ReviewerNote, SessionApp, SessionAppOffersResult, SessionAppsResult } from "@bivy/core";
-import { controller, useAppState } from "../store/useStore.js";
+import { controller, shallowEqual, useAppSelector } from "../store/useStore.js";
 import { Sheet } from "./Sheet.js";
 import { Panel } from "./Panel.js";
 import { ConfirmDialog } from "./AppDialog.js";
@@ -48,13 +48,20 @@ export function notesDraft(viewName: string, notes: readonly ReviewerNote[]): st
 /** `openView`: open this view straight away (a review card's Open preview), on `path` or in `scenario` if given. */
 /** `docked`: in the side pane beside the chat. Previews then open in the pane
  *  too, and handing something to the composer leaves the pane as it is. */
-export function AppsSheet({ sessionId, appId, nodeId, openView, onOpenInChat, onClose, docked }: { sessionId: string; appId?: string; nodeId?: string | null; openView?: { viewId: string; path?: string; scenario?: string; item?: string }; onOpenInChat?: () => void; onClose: () => void; docked?: boolean }) {
+export function AppsSheet({ sessionId, appId, nodeId, openView, openOfferPort, onOpenInChat, onClose, docked }: { sessionId: string; appId?: string; nodeId?: string | null; openView?: { viewId: string; path?: string; scenario?: string; item?: string }; openOfferPort?: number; onOpenInChat?: () => void; onClose: () => void; docked?: boolean }) {
   // Done with the list: a sheet gets out of the way; the pane stays.
   const done = docked ? stayPut : onClose;
-  const { connection, activeSession } = useAppState();
+  const { currentNodeId, connectionStatus, activeSessionId } = useAppSelector(
+    (s) => ({
+      currentNodeId: s.connection.currentNodeId,
+      connectionStatus: s.connection.status,
+      activeSessionId: s.activeSession.activeSessionId,
+    }),
+    shallowEqual,
+  );
   const [picture, setPicture] = useState<ReviewerNote | null>(null);
-  const remote = Boolean(nodeId) && !controller.direct && nodeId !== connection.currentNodeId;
-  const machine = remote ? nodeId : connection.currentNodeId;
+  const remote = Boolean(nodeId) && !controller.direct && nodeId !== currentNodeId;
+  const machine = remote ? nodeId : currentNodeId;
   const [result, setResult] = useState<SessionAppsResult | null>(null);
   // Servers running in the workspace that aren't previewed yet. Older nodes
   // don't detect them; that is an empty list, not an error.
@@ -70,11 +77,11 @@ export function AppsSheet({ sessionId, appId, nodeId, openView, onOpenInChat, on
   const [confirm, setConfirm] = useState<{ app: SessionApp; view?: AppView } | null>(null);
   const generation = useRef(0);
   // Another machine's reachability shows up as a request error instead.
-  const online = remote || connection.status === "online";
+  const online = remote || connectionStatus === "online";
 
   // A network blip must not unmount the PTY renderer: it owns reconnect and
   // scrollback replay. Only changing the session/machine leaves that view.
-  useEffect(() => { setTerminal(null); }, [sessionId, connection.currentNodeId]);
+  useEffect(() => { setTerminal(null); }, [sessionId, currentNodeId]);
 
   useEffect(() => {
     const current = ++generation.current;
@@ -176,6 +183,14 @@ export function AppsSheet({ sessionId, appId, nodeId, openView, onOpenInChat, on
     if (view.kind === "backend") setBackend({ app, view, item: openView.item });
     else void open({ app, view }, "peek", openView.path, openView.scenario);
   }, [openView, result]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One-tap `Preview :port` from the session bar: adopt & open immediately once offers arrive.
+  useEffect(() => {
+    if (!openOfferPort || opened.current || !result?.previewAvailable) return;
+    const offer = offers.find((item) => item.port === openOfferPort);
+    if (!offer) return;
+    opened.current = true;
+    void open({ offer }, "peek");
+  }, [openOfferPort, offers, result?.previewAvailable]); // eslint-disable-line react-hooks/exhaustive-deps
   const setReviewMode = async (app: SessionApp, mode: ReviewCardMode) => {
     setError("");
     try {
@@ -199,7 +214,7 @@ export function AppsSheet({ sessionId, appId, nodeId, openView, onOpenInChat, on
     try {
       const notes = view.notes ?? [], text = notesDraft(view.name, notes);
       const attachments = await noteAttachments(notes);
-      if (remote || activeSession.activeSessionId !== sessionId || !controller.prefillComposer(text, attachments)) {
+      if (remote || activeSessionId !== sessionId || !controller.prefillComposer(text, attachments)) {
         if (attachments.length) throw new Error("Open this session’s chat before adding reviewer pictures.");
         seedSessionDraft(localStorage, sessionId, text);
       }
@@ -239,7 +254,7 @@ export function AppsSheet({ sessionId, appId, nodeId, openView, onOpenInChat, on
     onOpenInTab={() => { const { app, view } = peek; setPeek(null); void open({ app, view }, "tab"); }} />;
   // A backend view's draft goes to the composer, like reviewer notes do.
   const toMessage = (text: string) => {
-    if (remote || activeSession.activeSessionId !== sessionId || !controller.prefillComposer(text)) seedSessionDraft(localStorage, sessionId, text);
+    if (remote || activeSessionId !== sessionId || !controller.prefillComposer(text)) seedSessionDraft(localStorage, sessionId, text);
     done();
   };
   if (backend) return <BackendView sessionId={sessionId} nodeId={nodeId} app={backend.app} view={backend.view} item={backend.item} docked={docked} online={online}
