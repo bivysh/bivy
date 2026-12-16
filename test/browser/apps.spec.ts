@@ -22,7 +22,6 @@ for (const theme of themes) {
       import { controller } from '/src/store/controller.ts';
       import '/@fs/${path.resolve("packages/ui/tokens.css")}';
       import '/src/styles.css';
-      import '/src/ux-cleanup.css';
       controller.store.setStatus('online');
       window.setConnection = status => controller.store.setStatus(status);
       window.mode = 'ready'; window.commands = []; window.terminalCommands = [];

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { bivyProtocolParser, claudeStreamJsonParser, codexJsonParser, gooseStreamJsonParser, geminiJsonParser, genericStreamJsonParser, genericJsonParser, extractTokenUsage } from "../src/runtime/cli-parsers.js";
+import { antigravityStreamJsonParser, bivyProtocolParser, claudeStreamJsonParser, codexJsonParser, gooseStreamJsonParser, geminiJsonParser, genericStreamJsonParser, genericJsonParser, extractTokenUsage } from "../src/runtime/cli-parsers.js";
 import { ProcessRuntime } from "../src/runtime/process.js";
 import type { RuntimeEvent } from "../src/runtime/types.js";
 
@@ -436,6 +436,35 @@ async function main() {
     const events = feed(p, [JSON.stringify({ weird: 123 })]);
     const last = events.filter((e) => e.type === "message_update").at(-1) as any;
     assert.match(last.message.content, /weird/);
+  });
+
+  await check("ProcessRuntime propagates Antigravity quota errors onto agent_end for auto-resume", async () => {
+    const emitter = `
+      const say = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+      say({ event: "init", conversation_id: "agy-conv-1" });
+      say({ event: "step_update", step_update: { step_type: "agent_response", text_delta: "Checking..." } });
+      say({ event: "result", result: { status: "ERROR", error: { message: "You have exhausted your capacity on this model. Your quota will reset after 2h15m.", resets_at: "2026-12-16T22:15:00Z" } } });
+    `;
+    const runtime = new ProcessRuntime({
+      command: process.execPath,
+      args: ["-e", emitter],
+      promptMode: "stdin",
+      parserFactory: antigravityStreamJsonParser,
+    });
+    const { session } = await runtime.createSession({ workspace: process.cwd() });
+    const seen: RuntimeEvent[] = [];
+    session.subscribe((e) => seen.push(e));
+    await session.prompt("keep going");
+    await new Promise<void>((resolve) => {
+      const start = Date.now();
+      const tick = () => (seen.some((e) => e.type === "agent_end") || Date.now() - start > 8000 ? resolve() : setTimeout(tick, 25));
+      tick();
+    });
+    const end = seen.find((e) => e.type === "agent_end") as any;
+    assert.ok(end, "emits agent_end");
+    assert.match(String(end.error), /exhausted your capacity/i);
+    assert.equal(end.resetsAt, "2026-12-16T22:15:00Z");
+    session.dispose();
   });
 
   if (failures > 0) {

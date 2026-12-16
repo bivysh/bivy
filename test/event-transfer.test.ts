@@ -31,7 +31,7 @@ function wire(event: unknown): ServerEvent {
 test("history larger than the old limit arrives atomically before live events; a lost page retries", async () => {
   assert.equal(CLIENT_MAX, MAX_TRANSFER_BYTES);
   assert.equal(CLIENT_PAGE, TRANSFER_PAGE_BYTES);
-  const store = new EventTransferStore(Date.now, TRANSFER_PAGE_BYTES);
+  const store = new EventTransferStore(Date.now, TRANSFER_PAGE_BYTES, false);
   // One huge UTF-8 message exercises both the total history limit and the
   // single-message case that message-count pagination cannot handle.
   const event = { type: "session.history", sessionId: "s", headSeq: 12, messages: [{ role: "assistant", content: "🛠".repeat(7 * 1024 * 1024) }] };
@@ -62,7 +62,7 @@ test("history larger than the old limit arrives atomically before live events; a
 });
 
 test("a maximum allowed attachment crosses the relay intact", async () => {
-  const store = new EventTransferStore(Date.now, TRANSFER_PAGE_BYTES);
+  const store = new EventTransferStore(Date.now, TRANSFER_PAGE_BYTES, false);
   const bytes = Buffer.alloc(25 * 1024 * 1024, 123);
   const event = { type: "attachment.data", requestId: "attachment-request", data: bytes.toString("base64") };
   await new Promise<void>((resolve, reject) => {
@@ -90,7 +90,7 @@ test("snapshots are immutable, ranges validated, and expired transfers fail expl
 });
 
 test("corruption never commits partial history or advances the queued live stream", async () => {
-  const store = new EventTransferStore(Date.now, TRANSFER_PAGE_BYTES);
+  const store = new EventTransferStore(Date.now, TRANSFER_PAGE_BYTES, false);
   const offer = store.offer({ type: "session.history", messages: ["x".repeat(TRANSFER_PAGE_BYTES)] })!;
   const output: ServerEvent[] = [];
   await new Promise<void>((resolve, reject) => {
@@ -113,7 +113,7 @@ test("corruption never commits partial history or advances the queued live strea
 });
 
 test("reconnect discards unfinished snapshots and ignores late pages", () => {
-  const store = new EventTransferStore(Date.now, TRANSFER_PAGE_BYTES);
+  const store = new EventTransferStore(Date.now, TRANSFER_PAGE_BYTES, false);
   let command: Record<string, unknown> | undefined;
   const output: ServerEvent[] = [];
   const receiver = new EventTransferReceiver({ send: async c => { command = c; }, emit: e => output.push(e), fault: m => assert.fail(m) });
@@ -125,7 +125,7 @@ test("reconnect discards unfinished snapshots and ignores late pages", () => {
 });
 
 test("a client pulls only the large responses it requested, plus unrequested live events", () => {
-  const store = new EventTransferStore(Date.now, TRANSFER_PAGE_BYTES);
+  const store = new EventTransferStore(Date.now, TRANSFER_PAGE_BYTES, false);
   const reads: Record<string, unknown>[] = [];
   const receiver = new EventTransferReceiver({
     send: async c => { reads.push(c); }, emit: () => {}, fault: m => assert.fail(m), ours: id => id === "mine",
@@ -198,5 +198,31 @@ test("active slow readers renew the idle lease, but cannot retain a snapshot for
   }
   now = 600_001;
   assert.match(String(store.read({ transferId, offset: 0 }).error), /expired/);
+  store.clear();
+});
+
+test("gzip compression shrinks large JSON transfers and round-trips through client and node receivers", async () => {
+  const store = new EventTransferStore(Date.now, TRANSFER_PAGE_BYTES);
+  const event = {
+    type: "session.history",
+    sessionId: "s-gz",
+    messages: Array.from({ length: 12000 }, (_, i) => ({ role: "assistant", content: `Line ${i}: repeated transcript payload for gzip test.` })),
+  };
+  const rawBytes = Buffer.byteLength(JSON.stringify(event));
+  const offer = store.offer(event)!;
+  const transfer = offer.transfer as { bytes: number; encoding?: string };
+  assert.equal(transfer.encoding, "gzip");
+  assert.ok(transfer.bytes < rawBytes / 5, `expected strong gzip shrinkage: ${transfer.bytes} vs ${rawBytes}`);
+
+  for (const ReceiverCtor of [EventTransferReceiver, NodeReceiver]) {
+    await new Promise<void>((resolve, reject) => {
+      const receiver = new ReceiverCtor({
+        send: async (cmd) => { queueMicrotask(() => receiver.accept(wire(store.read(cmd)))); },
+        emit: (res) => { try { assert.deepEqual(res, event); resolve(); } catch (err) { reject(err); } },
+        fault: (msg) => reject(new Error(msg)),
+      });
+      receiver.accept(wire(offer));
+    });
+  }
   store.clear();
 });

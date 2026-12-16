@@ -28,7 +28,6 @@ for (const theme of themes) {
       import { useNewNotes, markNotesSeen } from '/src/notesSeen.ts';
       import '/@fs/${path.resolve("packages/ui/tokens.css")}';
       import '/src/styles.css';
-      import '/src/ux-cleanup.css';
       localStorage.clear();
       window.opened = 0;
       const noteTimes = [1000, 2000];

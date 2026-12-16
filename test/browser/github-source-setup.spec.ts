@@ -32,7 +32,6 @@ async function openSetup(page: Page, theme: string, focus = "github", apps: Gith
     import { controller } from '/src/store/controller.ts';
     import '/@fs/${path.resolve("packages/ui/tokens.css")}';
     import '/src/styles.css';
-    import '/src/ux-cleanup.css';
     controller.direct = false;
     controller.local.s = 'test-session';
     controller.local.cp = ${JSON.stringify(origin)};
@@ -114,7 +113,6 @@ for (const theme of themes) {
       import { controller } from '/src/store/controller.ts';
       import '/@fs/${path.resolve("packages/ui/tokens.css")}';
       import '/src/styles.css';
-      import '/src/ux-cleanup.css';
       controller.listRepos = () => {};
       controller.listBranches = () => {};
       const initial = controller.store.getState();
@@ -206,7 +204,6 @@ async function openSessionComposer(page: Page, theme: string) {
     import { controller } from '/src/store/controller.ts';
     import '/@fs/${path.resolve("packages/ui/tokens.css")}';
     import '/src/styles.css';
-    import '/src/ux-cleanup.css';
     const store = controller.store;
     window.commands = [];
     controller.send = (command) => {

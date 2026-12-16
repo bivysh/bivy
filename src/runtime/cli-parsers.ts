@@ -675,11 +675,33 @@ export function antigravityStreamJsonParser(): CliParser {
   const acc = new TurnAccumulator({ provider: "antigravity", protocol: "structured-pipe" });
   let sessionRef: string | undefined;
   let sawText = false;
+  let sawError = false;
   let rawBuffer = "";
   const startedTools = new Set<string>();
   const populatedTools = new Set<string>();
   const finishedTools = new Set<string>();
   let toolSeq = 0;
+
+  const extractErrorText = (raw: unknown): { message: string; resetsAt?: string } | null => {
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      return trimmed ? { message: trimmed } : null;
+    }
+    if (raw && typeof raw === "object") {
+      const o = raw as Record<string, unknown>;
+      const nested = o.error && typeof o.error === "object" ? (o.error as Record<string, unknown>) : undefined;
+      const src = nested ?? o;
+      const parts: string[] = [];
+      for (const key of ["message", "error", "detail", "details", "reason", "status", "code"]) {
+        const val = src[key];
+        if (typeof val === "string" && val.trim() && !parts.includes(val.trim())) parts.push(val.trim());
+      }
+      const resetsRaw = src.resets_at ?? src.resetsAt ?? src.reset_time ?? src.resetTime ?? o.resets_at ?? o.resetsAt;
+      const resetsAt = typeof resetsRaw === "string" && resetsRaw.trim() ? resetsRaw.trim() : undefined;
+      if (parts.length) return { message: parts.join(" — "), ...(resetsAt ? { resetsAt } : {}) };
+    }
+    return null;
+  };
 
   const parseParams = (raw: unknown): Record<string, unknown> => {
     if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
@@ -763,6 +785,14 @@ export function antigravityStreamJsonParser(): CliParser {
         }
         return events;
       }
+      if (event === "error") {
+        const extracted = extractErrorText(msg.error ?? msg);
+        if (extracted) {
+          sawError = true;
+          events.push({ type: "session.error", error: extracted.message, ...(extracted.resetsAt ? { resetsAt: extracted.resetsAt } : {}) });
+        }
+        return events;
+      }
       if (event === "result") {
         const result = (msg.result && typeof msg.result === "object"
           ? msg.result
@@ -772,9 +802,14 @@ export function antigravityStreamJsonParser(): CliParser {
         }
         acc.addUsage(extractTokenUsage(result.usage));
         const status = String(result.status ?? "").toUpperCase();
-        const err = typeof result.error === "string" && result.error.trim() ? result.error.trim() : "";
-        if (err || (status && status !== "SUCCESS")) {
-          events.push({ type: "session.error", error: err || `Antigravity exited with status ${status}` });
+        const extracted = extractErrorText(result.error);
+        if (extracted || (status && status !== "SUCCESS")) {
+          sawError = true;
+          events.push({
+            type: "session.error",
+            error: extracted?.message || `Antigravity exited with status ${status}`,
+            ...(extracted?.resetsAt ? { resetsAt: extracted.resetsAt } : {}),
+          });
         } else if (!sawText && typeof result.response === "string" && result.response) {
           acc.appendText(result.response, events);
           sawText = true;
@@ -788,7 +823,10 @@ export function antigravityStreamJsonParser(): CliParser {
       const events: RuntimeEvent[] = [];
       if (!acc.ended) {
         if (!sawText && rawBuffer.trim()) acc.appendText(rawBuffer.trim(), events);
-        else if (!sawText && code && code !== 0 && stderr.trim()) events.push({ type: "session.error", error: stderr.trim().slice(-2000) });
+        if (!sawError && code && code !== 0 && stderr.trim()) {
+          sawError = true;
+          events.push({ type: "session.error", error: stderr.trim().slice(-2000) });
+        }
         acc.finish(events);
       }
       return events;

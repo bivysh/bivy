@@ -21,7 +21,6 @@ for (const theme of themes) {
       import { controller } from '/src/store/controller.ts';
       import '/@fs/${path.resolve("packages/ui/tokens.css")}';
       import '/src/styles.css';
-      import '/src/ux-cleanup.css';
       controller.getNodeSettings = () => {};
       let state = structuredClone(controller.store.getState());
       state.connection.status = 'online';

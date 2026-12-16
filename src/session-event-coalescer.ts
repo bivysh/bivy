@@ -114,3 +114,50 @@ export class SessionEventCoalescer<H = ReturnType<typeof setTimeout>> {
     }
   }
 }
+
+/**
+ * Turns cumulative assistant `message_update` string frames into incremental
+ * `textDelta` frames (O(N) streaming bytes instead of O(N^2)), emitting a full
+ * keyframe on the first frame, after any `reset()`, or every `keyframeInterval`
+ * deltas so late joiners and replays always self-heal cleanly.
+ */
+export class StreamingTextDeltaEncoder {
+  private readonly state = new Map<string, { text: string; deltas: number }>();
+
+  constructor(private readonly keyframeInterval = 40) {}
+
+  encode(sessionId: string, payload: unknown): unknown {
+    if (!payload || typeof payload !== "object") return payload;
+    const envelope = payload as { type?: unknown; event?: unknown };
+    if (envelope.type !== "session.event" || !envelope.event || typeof envelope.event !== "object") return payload;
+    const event = envelope.event as { type?: unknown; message?: unknown };
+    if (event.type !== "message_update" || !event.message || typeof event.message !== "object") return payload;
+    const msg = event.message as { role?: unknown; content?: unknown };
+    if (msg.role !== "assistant" || typeof msg.content !== "string") return payload;
+
+    const trimmed = msg.content.trim();
+    if (!trimmed) return payload;
+
+    const prev = this.state.get(sessionId);
+    if (prev && prev.text.length > 0 && prev.deltas < this.keyframeInterval && trimmed.startsWith(prev.text)) {
+      const delta = trimmed.slice(prev.text.length);
+      this.state.set(sessionId, { text: trimmed, deltas: prev.deltas + 1 });
+      return {
+        ...envelope,
+        event: {
+          ...event,
+          textDelta: delta,
+          textDeltaBase: prev.text.length,
+          message: { ...msg, content: "" },
+        },
+      };
+    }
+
+    this.state.set(sessionId, { text: trimmed, deltas: 0 });
+    return payload;
+  }
+
+  reset(sessionId: string): void {
+    this.state.delete(sessionId);
+  }
+}

@@ -116,7 +116,7 @@ import { NodeIdentity } from "./identity.js";
 import { canOpenBrowser, openBrowser } from "./browser-open.js";
 import { openOAuthLoginOnNode } from "./runtime/oauth/oauth-node-open.js";
 import { collectNodeStats } from "./node-stats.js";
-import { SessionEventCoalescer } from "./session-event-coalescer.js";
+import { SessionEventCoalescer, StreamingTextDeltaEncoder } from "./session-event-coalescer.js";
 import { readMachineTheme, SELECTED_THEME_DIR, selectedThemeId, selectTheme, watchMachineTheme } from "./machine-theme.js";
 import { authMiddleware, resolveAuth, isAuthorized, requestOriginAllowed, markRemoteListener } from "./auth.js";
 import { PairCodes } from "./pair-codes.js";
@@ -2228,10 +2228,15 @@ function stampSessionEvent(payload: unknown): unknown {
 // stay bounded, and non-update events flush immediately so final content and
 // event ordering are preserved.
 const SESSION_UPDATE_COALESCE_MS = 50;
+const streamingDeltas = new StreamingTextDeltaEncoder();
 const sessionEvents = new SessionEventCoalescer({
   coalesceMs: SESSION_UPDATE_COALESCE_MS,
   leading: true,
-  emit: (payload) => broadcastCoalesced(stampSessionEvent(payload)),
+  emit: (payload) => {
+    const sessionId = (payload as { sessionId?: unknown })?.sessionId;
+    const encoded = typeof sessionId === "string" ? streamingDeltas.encode(sessionId, payload) : payload;
+    broadcastCoalesced(stampSessionEvent(encoded));
+  },
 });
 
 // Tell every client whether a session is currently driven by its interactive
@@ -3242,6 +3247,9 @@ const RELAY_COMMANDS: CommandEntries<ClientMessage> = {
       relay?.sendEvent({ type: "session.error", sessionId: sid || undefined, error: "Session not found" });
       return;
     }
+    // Reset incremental text-delta state so a newly opened viewer gets a full
+    // keyframe on the very next streaming update if the session is mid-turn.
+    streamingDeltas.reset(record.id);
     const earlyCount = typeof early?.count === "number" ? early.count : undefined;
     const earlyHash = typeof early?.historyHash === "string" ? early.historyHash : undefined;
     const effectiveCursor = early && early.sessionId === record.id && earlyHash && earlyCount !== undefined
@@ -8079,6 +8087,7 @@ function detachSessionRecord(record: SessionRecord, reason: string) {
   record.unsubscribe = undefined;
   sessionEvents.flush(record.id);
   sessionEvents.clear(record.id);
+  streamingDeltas.reset(record.id);
   (record.session as RemoteRuntimeSession).detach(); // keep the child alive on the service
   harness.detach(record.id);
   record.mcpRestore?.();
@@ -8118,6 +8127,7 @@ function closeSessionRecord(record: SessionRecord, reason = "closed") {
   // then drop the session's coalescing timer/state.
   sessionEvents.flush(record.id);
   sessionEvents.clear(record.id);
+  streamingDeltas.reset(record.id);
   // A real close reaps the stream — drop its replay ring. (A detach keeps the
   // ring so seq continuity survives re-attach; see detachSessionRecord.)
   sessionEventSequencer.drop(record.id);
@@ -8880,7 +8890,10 @@ function attachSessionListeners(record: SessionRecord) {
     // that is not itself a superseding update must flush the session's pending
     // coalesced update first, so a tool_call / message_end never overtakes the
     // text the user is watching stream in.
-    if (event.type !== "message_update") sessionEvents.flush(record.id);
+    if (event.type !== "message_update") {
+      sessionEvents.flush(record.id);
+      streamingDeltas.reset(record.id);
+    }
     if (event.type === "tool_image") {
       // A runtime adapter (e.g. Claude Code) noticed an image inside a
       // tool_result and forwarded the raw bytes — store/persist/broadcast it as

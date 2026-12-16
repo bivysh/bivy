@@ -22,7 +22,6 @@ for (const theme of themes) {
       import { controller } from '/src/store/controller.ts';
       import '/@fs/${path.resolve("packages/ui/tokens.css")}';
       import '/src/styles.css';
-      import '/src/ux-cleanup.css';
       const h = React.createElement;
       controller.store.setStatus('online');
       const app = { id: 'a', sessionId: 's', name: 'Invoice editor', createdAt: Date.now() - 300000, views: [{ id: 'web', kind: 'web', name: 'Website', source: 'service' }] };

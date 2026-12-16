@@ -40,17 +40,29 @@ function StatusMark({ status }: { status: WorkspaceEntry["status"] }) {
   );
 }
 
-function FileViewer({ sessionId, path, line, reloadKey, onBack }: { sessionId: string; path: string; line?: number; reloadKey: number; onBack: () => void }) {
+function FileViewer({ sessionId, path, line, reloadKey, readOnly, onSaved, onBack }: {
+  sessionId: string;
+  path: string;
+  line?: number;
+  reloadKey: number;
+  readOnly?: boolean;
+  onSaved?: () => void;
+  onBack: () => void;
+}) {
   const [file, setFile] = useState<WorkspaceFile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
   const codeRef = useRef<HTMLElement>(null);
   const renderedRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
     setError(null);
+    setEditing(false);
     controller.fileCommand("files.read", sessionId, path)
       .then((event) => { if (!cancelled) setFile((event as unknown as { file: WorkspaceFile }).file); })
       .catch((e) => { if (!cancelled) { setFile(null); setError(errorText(e)); } });
@@ -58,6 +70,31 @@ function FileViewer({ sessionId, path, line, reloadKey, onBack }: { sessionId: s
   }, [sessionId, path, reloadKey]);
 
   const text = file?.kind === "text" ? file.content : null;
+  const canEdit = !readOnly && file?.kind === "text" && !file.truncated;
+  const dirty = editing && text !== null && draft !== text;
+
+  const startEdit = () => {
+    if (!canEdit || text === null) return;
+    setDraft(text);
+    setError(null);
+    setEditing(true);
+  };
+
+  const saveEdit = async () => {
+    if (!editing || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const event = await controller.writeFile(sessionId, path, draft);
+      setFile((event as unknown as { file: WorkspaceFile }).file);
+      setEditing(false);
+      onSaved?.();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
   const highlight = text !== null && text.length <= HIGHLIGHT_MAX_CHARS;
   // Markdown opens rendered, the way the chat renders it; Source is the plain
   // file. Past the highlight cap it stays source only, like highlighting.
@@ -121,12 +158,28 @@ function FileViewer({ sessionId, path, line, reloadKey, onBack }: { sessionId: s
           <ChevronLeftIcon size={18} />
         </button>
         <span className="files-viewer-path" title={path}>{path}</span>
-        <button type="button" className="btn ghost icon" onClick={() => void copyPath()} aria-label={copied ? "Path copied" : "Copy path"} title={copied ? "Copied" : "Copy path"}>
-          <CopyIcon size={16} />
-        </button>
-        <button type="button" className="btn ghost icon" onClick={() => void download()} disabled={downloading} aria-busy={downloading || undefined} aria-label={downloading ? "Downloading file" : "Download file"} title="Download">
-          {downloading ? <Spinner size="xs" /> : <DownloadIcon size={16} />}
-        </button>
+        {editing ? (
+          <>
+            <button type="button" className="btn ghost sm" onClick={() => { setEditing(false); setError(null); }} disabled={saving}>Cancel</button>
+            <button type="button" className="btn primary sm" onClick={() => void saveEdit()} disabled={saving || !dirty} aria-busy={saving || undefined}>
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </>
+        ) : (
+          <>
+            {canEdit && (
+              <button type="button" className="btn ghost sm" onClick={startEdit} aria-label={`Edit ${path}`} title="Edit file">
+                Edit
+              </button>
+            )}
+            <button type="button" className="btn ghost icon" onClick={() => void copyPath()} aria-label={copied ? "Path copied" : "Copy path"} title={copied ? "Copied" : "Copy path"}>
+              <CopyIcon size={16} />
+            </button>
+            <button type="button" className="btn ghost icon" onClick={() => void download()} disabled={downloading} aria-busy={downloading || undefined} aria-label={downloading ? "Downloading file" : "Download file"} title="Download">
+              {downloading ? <Spinner size="xs" /> : <DownloadIcon size={16} />}
+            </button>
+          </>
+        )}
       </div>
       {file && (
         <div className="files-viewer-meta">
@@ -165,7 +218,26 @@ function FileViewer({ sessionId, path, line, reloadKey, onBack }: { sessionId: s
         <div className="banner inline" data-tone="warn" role="status">Showing the first {fmtBytes(file.content.length)} of this file.</div>
       )}
       {file?.kind === "text" && (
-        file.content.length === 0
+        editing ? (
+          <textarea
+            className="files-editor"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+                e.preventDefault();
+                if (dirty) void saveEdit();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setEditing(false);
+                setError(null);
+              }
+            }}
+            spellCheck={false}
+            aria-label={`Edit ${path}`}
+            autoFocus
+          />
+        ) : file.content.length === 0
           ? <div className="changes-binary">Empty file.</div>
           : showRendered ? (
             <div className="files-rendered" tabIndex={0} aria-label={`Preview of ${path}`}>
@@ -236,7 +308,7 @@ function FolderRows({ path, depth, folders, expanded, changedOnly, onToggle, onO
   );
 }
 
-export function FilesSheet({ sessionId, onClose, docked, refreshKey = 0, openFile }: {
+export function FilesSheet({ sessionId, onClose, docked, refreshKey = 0, openFile, readOnly = false }: {
   sessionId: string;
   /** A file to show now (a path the agent named in the chat); `nonce` changes
    *  on every ask, so asking for the same file again reopens it. */
@@ -245,6 +317,8 @@ export function FilesSheet({ sessionId, onClose, docked, refreshKey = 0, openFil
   docked?: boolean;
   /** Changes when the agent may have touched files (a turn ended): reload what is open. */
   refreshKey?: number;
+  /** Hide inline editing for invited guest sessions. */
+  readOnly?: boolean;
 }) {
   const saved = remembered.get(sessionId);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(saved?.expanded ?? []));
@@ -311,7 +385,16 @@ export function FilesSheet({ sessionId, onClose, docked, refreshKey = 0, openFil
       }
     >
       {open ? (
-        <FileViewer key={`${open}:${openFile?.nonce ?? 0}`} sessionId={sessionId} path={open} line={openLine} reloadKey={refreshKey + reload} onBack={() => { setOpen(null); setOpenLine(undefined); }} />
+        <FileViewer
+          key={`${open}:${openFile?.nonce ?? 0}`}
+          sessionId={sessionId}
+          path={open}
+          line={openLine}
+          reloadKey={refreshKey + reload}
+          readOnly={readOnly}
+          onSaved={() => setReload((n) => n + 1)}
+          onBack={() => { setOpen(null); setOpenLine(undefined); }}
+        />
       ) : (
         <div className="files-browser">
           {git && (

@@ -28,7 +28,6 @@ for (const theme of themes) {
       import { RunDetails } from '/src/components/RunDetails.tsx';
       import '/@fs/${path.resolve("packages/ui/tokens.css")}';
       import '/src/styles.css';
-      import '/src/ux-cleanup.css';
       createRoot(document.getElementById('root')).render(React.createElement(RunDetails, {
         runId: 'run-1', load: async () => { const r = await fetch('/fixture-record'); if (!r.ok) throw new Error('Offline'); return r.json(); },
         onClose: () => {}, onCancel: async () => {}, onOpenSession: () => {}, isSessionResolvable: () => true,

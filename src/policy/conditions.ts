@@ -74,20 +74,40 @@ function rawText(error: unknown): string {
   }
 }
 
+/** Parse a duration phrase such as `4h23m12s`, `2 hours 15 minutes`, or `45s` into ms. */
+function parseDurationMs(text: string): number | undefined {
+  let totalMs = 0;
+  let matched = false;
+  // Use `(?![a-z])` instead of `\b` so compact durations like `4h23m12s` match every unit.
+  const partRe = /(\d{1,5})\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)(?![a-z])/gi;
+  for (const m of text.matchAll(partRe)) {
+    const n = Number(m[1]);
+    const unit = m[2]!.toLowerCase();
+    if (!Number.isFinite(n)) continue;
+    matched = true;
+    if (unit === "ms" || unit.startsWith("millisecond")) totalMs += n;
+    else if (unit.startsWith("d")) totalMs += n * 86_400_000;
+    else if (unit.startsWith("h")) totalMs += n * 3_600_000;
+    else if (unit.startsWith("m")) totalMs += n * 60_000;
+    else totalMs += n * 1000;
+  }
+  return matched && totalMs > 0 ? totalMs : undefined;
+}
+
 /** Parse a "wait N" hint from a raw error into milliseconds, if present. */
 export function parseRetryAfterMs(raw: string): number | undefined {
   // `retry-after: 30` / `retry_after=30` (seconds, HTTP-style).
-  const header = /retry[\s_-]?after["'\s:=]+(\d{1,5})/i.exec(raw);
+  const header = /retry[\s_-]?after["'\s:=]+(\d{1,5})(?![a-z])/i.exec(raw);
   if (header?.[1]) return Number(header[1]) * 1000;
-  // "try again in 12 seconds" / "retry in 5 minutes".
-  const phrase = /(?:try again|retry)\s+in\s+(\d{1,5})\s*(ms|s|sec|second|m|min|minute|h|hour)/i.exec(raw);
-  if (phrase?.[1]) {
-    const n = Number(phrase[1]);
-    const unit = phrase[2]!.toLowerCase();
-    if (unit === "ms") return n;
-    if (unit.startsWith("h")) return n * 3_600_000;
-    if (unit.startsWith("m") && unit !== "ms") return n * 60_000;
-    return n * 1000;
+  // "try again in 12 seconds" / "retry in 5 minutes" / "quota will reset after 4h23m12s" / "resets in 2 hours 15 minutes".
+  const trigger = /(?:try again|retry|resets?|will reset|available)\s+(?:in|after)\s+/i.exec(raw);
+  if (trigger) {
+    const tail = raw.slice(trigger.index + trigger[0].length, trigger.index + trigger[0].length + 48);
+    const segment = /^\d{1,5}\s*[a-z]+(?:[\s,]*(?:and\s+)?\d{1,5}\s*[a-z]+){0,3}/i.exec(tail)?.[0];
+    if (segment) {
+      const ms = parseDurationMs(segment);
+      if (ms !== undefined) return ms;
+    }
   }
   return undefined;
 }
@@ -164,7 +184,7 @@ const CLASSIFIERS: { condition: RuntimeCondition; test: (raw: string) => boolean
     // word "weekly" left these limits classified "unknown" and never resumed).
     // An API key, project or organization spend limit counts too.
     test: (r) =>
-      /\b402\b|payment required|insufficient\s+(?:credit|quota|balance|funds)|credit balance (?:is )?too low|quota (?:exceeded|exhausted)|billing|(?:usage|session|weekly|daily|monthly|5[\s-]?hour|7[\s-]?day)[\s-]?limit(?:\s+(?:reached|hit))?|(?:you(?:'ve| have)\s+)?hit your (?:(?:weekly|daily|monthly|session|usage|5[\s-]?hour|7[\s-]?day)\s+)?limit|spend[\s_-]?limit|out of credits|plan (?:limit|allowance)/i.test(
+      /\b402\b|payment required|insufficient\s+(?:credit|quota|balance|funds)|credit balance (?:is )?too low|quota (?:exceeded|exhausted|limit|will reset|resets?)|resource[\s_]?exhausted|resource has been exhausted|model[\s_]?capacity[\s_]?exhausted|exhausted (?:your|the) (?:capacity|quota|limit)|billing|(?:usage|session|weekly|daily|monthly|5[\s-]?hour|7[\s-]?day)[\s-]?limit(?:\s+(?:reached|hit))?|(?:you(?:'ve| have)\s+)?(?:hit|reached|exceeded) (?:your |the )?(?:(?:weekly|daily|monthly|session|usage|5[\s-]?hour|7[\s-]?day)\s+)?(?:limit|quota)|spend[\s_-]?limit|out of credits|plan (?:limit|allowance)/i.test(
         r,
       ),
   },

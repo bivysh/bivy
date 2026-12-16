@@ -19,7 +19,6 @@ for (const theme of themes) {
       import { SIDEBAR_SIZE, SIDE_PANE_SIZE, usePanelWidth } from '/src/usePanelWidth.ts';
       import '/@fs/${path.resolve("packages/ui/tokens.css")}';
       import '/src/styles.css';
-      import '/src/ux-cleanup.css';
       const h = React.createElement;
       const rows = [
         ['Onboarding review: hosted + self-host', 'Claude · bivy-agent-staging · bivysh/bivy', 'now'],

@@ -275,6 +275,22 @@ export async function readWorkspaceFile(root: string, input: string): Promise<Wo
   }
 }
 
+/** Write updated UTF-8 text back to an existing regular text file inside the
+ *  session's workspace. Owner-only (never exposed to invited guests). */
+export async function writeWorkspaceFile(root: string, input: string, content: string): Promise<WorkspaceFile> {
+  const rel = relativeWorkspacePath(input);
+  if (!rel) throw new WorkspacePathError("Choose a file.");
+  const { abs, real } = await confined(root, rel);
+  const lstat = await fs.lstat(abs);
+  if (lstat.isSymbolicLink()) throw new WorkspacePathError("Symbolic links cannot be edited here.");
+  if (!lstat.isFile()) throw new WorkspacePathError("That path is not a file.");
+  const bytes = Buffer.from(content, "utf8");
+  if (bytes.length > MAX_TEXT_BYTES) throw new WorkspacePathError("File content exceeds the 1 MB edit limit.");
+  if (looksBinary(bytes)) throw new WorkspacePathError("Binary content cannot be written here.");
+  await fs.writeFile(real, bytes);
+  return readWorkspaceFile(root, rel);
+}
+
 /** The whole file, any kind, as base64, for the client to save. */
 export async function downloadWorkspaceFile(root: string, input: string): Promise<{ path: string; size: number; data: string }> {
   const rel = relativeWorkspacePath(input);
@@ -293,6 +309,7 @@ export function createFileCommands(workspaceFor: (sessionId: string) => string |
   const operations: Record<string, (root: string, msg: FileCommand) => Promise<object>> = {
     "files.list": (root, msg) => listWorkspaceDir(root, typeof msg.path === "string" ? msg.path : undefined),
     "files.read": async (root, msg) => ({ file: await readWorkspaceFile(root, String(msg.path ?? "")) }),
+    "files.write": async (root, msg) => ({ file: await writeWorkspaceFile(root, String(msg.path ?? ""), typeof msg.content === "string" ? msg.content : "") }),
     "files.download": async (root, msg) => ({ file: await downloadWorkspaceFile(root, String(msg.path ?? "")) }),
     "files.search": (root, msg) => searchWorkspace(root, typeof msg.query === "string" ? msg.query : ""),
   };

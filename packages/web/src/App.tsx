@@ -1288,7 +1288,7 @@ export function App() {
             )}
 
             {filesSheetOpen && !sidePane.wide && activeSession && (
-              <FilesSheet sessionId={activeSession.sessionId} openFile={filesOpenAt} refreshKey={state.activeSession.changesHistory.length} onClose={() => setFilesSheetOpen(false)} />
+              <FilesSheet sessionId={activeSession.sessionId} openFile={filesOpenAt} refreshKey={state.activeSession.changesHistory.length} readOnly={Boolean(activeSession.guestMode)} onClose={() => setFilesSheetOpen(false)} />
             )}
 
             {artifactsSheetOpen && !sidePane.wide && (
@@ -1445,7 +1445,7 @@ export function App() {
             />
           )}
           {paneTab === "files" && (
-            <FilesSheet docked key={activeSession.sessionId} sessionId={activeSession.sessionId} openFile={filesOpenAt} refreshKey={state.activeSession.changesHistory.length} onClose={() => sidePane.setTab(null)} />
+            <FilesSheet docked key={activeSession.sessionId} sessionId={activeSession.sessionId} openFile={filesOpenAt} refreshKey={state.activeSession.changesHistory.length} readOnly={Boolean(activeSession.guestMode)} onClose={() => sidePane.setTab(null)} />
           )}
           {paneTab === "apps" && (() => {
             const request = appsSheet?.sessionId === activeSession.sessionId ? appsSheet : { sessionId: activeSession.sessionId };

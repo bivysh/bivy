@@ -10,7 +10,32 @@ import { TRANSFER_PAGE_BYTES, MAX_TRANSFER_BYTES } from "../wire-format.js";
 export { TRANSFER_PAGE_BYTES, MAX_TRANSFER_BYTES };
 const MAX_QUEUED_BYTES = 8 * 1024 * 1024;
 
-interface Offer { id: string; bytes: number; key: string; iv: string; pageBytes: number }
+interface Offer { id: string; bytes: number; key: string; iv: string; pageBytes: number; encoding?: "gzip" }
+
+async function gunzipBounded(input: ArrayBuffer, maxBytes: number): Promise<Uint8Array> {
+  const ds = new DecompressionStream("gzip");
+  const writer = ds.writable.getWriter();
+  const writePromise = writer.write(new Uint8Array(input)).then(() => writer.close());
+  const reader = ds.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) throw new Error("Decompressed response exceeds size limit.");
+      chunks.push(value);
+    }
+    await writePromise;
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+  return out;
+}
 interface Pending {
   offer: Offer;
   envelope: ServerEvent;
@@ -56,7 +81,8 @@ export class EventTransferReceiver {
     if (event.code !== "transfer_required") { this.deps.emit(event); return; }
     const offer = event.transfer as Offer | undefined;
     if (!offer || !/^[a-f0-9]{48}$/.test(offer.id) || !/^[a-f0-9]{64}$/.test(offer.key) || !/^[a-f0-9]{24}$/.test(offer.iv) ||
-        !Number.isSafeInteger(offer.bytes) || offer.bytes <= 0 || offer.bytes > MAX_TRANSFER_BYTES || offer.pageBytes !== TRANSFER_PAGE_BYTES) {
+        !Number.isSafeInteger(offer.bytes) || offer.bytes <= 0 || offer.bytes > MAX_TRANSFER_BYTES || offer.pageBytes !== TRANSFER_PAGE_BYTES ||
+        (offer.encoding !== undefined && offer.encoding !== "gzip")) {
       this.deps.emit({ type: "session.error", code: "delivery_invalid", sessionId: event.sessionId, requestId: event.requestId, error: "Invalid large-response transfer. Update the app and retry." });
       return;
     }
@@ -102,7 +128,9 @@ export class EventTransferReceiver {
         plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromHex(pending.offer.iv) }, key, pending.bytes);
       } catch { throw new Error("Response integrity check failed."); }
       if (generation !== this.generation || this.pending !== pending) return;
-      const complete = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext)) as ServerEvent;
+      const decodedBytes = pending.offer.encoding === "gzip" ? await gunzipBounded(plaintext, MAX_TRANSFER_BYTES) : new Uint8Array(plaintext);
+      if (generation !== this.generation || this.pending !== pending) return;
+      const complete = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(decodedBytes)) as ServerEvent;
       if (!complete || typeof complete.type !== "string" || complete.code === "transfer_required" || complete.type === "transfer.part") throw new Error("Invalid response envelope.");
       this.pending = undefined;
       this.deps.emit(complete);

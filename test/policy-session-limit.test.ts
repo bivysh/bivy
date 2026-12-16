@@ -71,6 +71,19 @@ check("resume plan lands just after the reset, and shortly from now if it alread
   assert.equal(past.delayMs, 60_000);
 });
 
+check("Antigravity / Google quota exhaustion with compound reset duration offers retry-at-reset", () => {
+  const limit = detectSessionLimit(
+    "RESOURCE_EXHAUSTED: You have exhausted your capacity on this model. Your quota will reset after 4h23m12s.",
+    { now: NOW },
+  )!;
+  assert.equal(limit.condition, "credits_exhausted");
+  const expectedIso = new Date(NOW + (4 * 3600 + 23 * 60 + 12) * 1000).toISOString();
+  assert.equal(limit.resetsAt, expectedIso);
+  assert.deepEqual(sessionLimitNotice("Antigravity", limit).actions, ["fork", `retry-at-reset:${expectedIso}`]);
+  const plan = limitResumePlan(limit, NOW)!;
+  assert.equal(plan.resumeAt, new Date(Date.parse(expectedIso) + 60_000).toISOString());
+});
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);

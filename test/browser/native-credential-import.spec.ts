@@ -19,7 +19,6 @@ for (const theme of themes) {
       import { controller } from '/src/store/controller.ts';
       import '/@fs/${path.resolve("packages/ui/tokens.css")}';
       import '/src/styles.css';
-      import '/src/ux-cleanup.css';
       for (const method of ['listProviders', 'listCredentialRecords', 'getCredentialPresets', 'listLocalModels', 'listRepos']) controller[method] = () => {};
       controller.direct = false;
       controller.listEphemeralModelKeys = async () => [];

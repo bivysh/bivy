@@ -3,7 +3,8 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 
-import { SessionEventCoalescer } from "../src/session-event-coalescer.js";
+import { SessionEventCoalescer, StreamingTextDeltaEncoder } from "../src/session-event-coalescer.js";
+import { foldTranscriptEvent, freshTranscriptDraft } from "../packages/core/src/transcript-event-fold.js";
 
 // Manual timer harness: schedule() records callbacks; tick() fires all pending,
 // so coalescing is exercised deterministically without real time.
@@ -136,4 +137,50 @@ test("leading mode emits the first update immediately and throttles subsequent b
 
   c.push("s1", { n: 4 });
   assert.deepEqual(emitted, [{ n: 1 }, { n: 3 }, { n: 4 }], "next update after quiet window emits immediately again");
+});
+
+test("StreamingTextDeltaEncoder emits incremental textDelta frames and folds cleanly with reset/keyframes", () => {
+  const encoder = new StreamingTextDeltaEncoder(2);
+  const frame = (content: string) => ({
+    type: "session.event",
+    sessionId: "s1",
+    event: { type: "message_update", message: { role: "assistant", content } },
+  });
+
+  const f1 = encoder.encode("s1", frame("Hello")) as any;
+  assert.equal(f1.event.textDelta, undefined, "first frame is a full keyframe");
+  assert.equal(f1.event.message.content, "Hello");
+
+  const f2 = encoder.encode("s1", frame("Hello world")) as any;
+  assert.equal(f2.event.textDelta, " world");
+  assert.equal(f2.event.textDeltaBase, 5);
+  assert.equal(f2.event.message.content, "");
+
+  const f3 = encoder.encode("s1", frame("Hello world!")) as any;
+  assert.equal(f3.event.textDelta, "!");
+  assert.equal(f3.event.textDeltaBase, 11);
+
+  // Keyframe interval reached (2 deltas) -> emits full keyframe again
+  const f4 = encoder.encode("s1", frame("Hello world! More")) as any;
+  assert.equal(f4.event.textDelta, undefined);
+  assert.equal(f4.event.message.content, "Hello world! More");
+
+  // Fold f1 -> f2 -> f3 -> f4 through transcript-event-fold
+  let state = { transcript: [], working: false, workingLabel: "", draft: freshTranscriptDraft() };
+  for (const env of [f1, f2, f3, f4]) {
+    state = foldTranscriptEvent(state, env.event, 1000).value;
+  }
+  assert.equal(state.draft.pendingText, "Hello world! More");
+  assert.equal(state.transcript.at(-1)?.text, "Hello world! More");
+
+  // Base mismatch safety: stale delta does not corrupt empty/mismatched draft
+  const fresh = { transcript: [], working: false, workingLabel: "", draft: freshTranscriptDraft() };
+  const ignored = foldTranscriptEvent(fresh, f2.event, 1000).value;
+  assert.equal(ignored.draft.pendingText, "");
+
+  // Reset forces a full keyframe on the very next update
+  encoder.reset("s1");
+  const f5 = encoder.encode("s1", frame("Hello world! More.")) as any;
+  assert.equal(f5.event.textDelta, undefined);
+  assert.equal(f5.event.message.content, "Hello world! More.");
 });

@@ -1742,6 +1742,12 @@ export class AppController {
     return this.awaitAck({ kind, sessionId, path }, 30_000);
   }
 
+  /** Save updated UTF-8 text to an existing file in the session's workspace (owner-only). */
+  async writeFile(sessionId: string, path: string, content: string): Promise<ServerEvent> {
+    if (this.store.getState().connection.status !== "online") throw new Error("Connect to the machine to edit its files.");
+    return this.awaitAck({ kind: "files.write", sessionId, path, content }, 30_000);
+  }
+
   /** The composer's @ picker: files and folders in the session's workspace
    *  whose path matches `query`, best first. Rejects with the node's reason. */
   async searchFiles(sessionId: string, query: string): Promise<ServerEvent> {

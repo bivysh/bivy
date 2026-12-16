@@ -19,7 +19,6 @@ for (const theme of themes) {
       import { controller } from '/src/store/controller.ts';
       import '/@fs/${path.resolve("packages/ui/tokens.css")}';
       import '/src/styles.css';
-      import '/src/ux-cleanup.css';
       for (const method of ['listModels', 'listProviders', 'listCredentialRecords', 'getCredentialPresets']) controller[method] = () => {};
       let state = structuredClone(controller.store.getState());
       state.connection.status = 'online';
