@@ -177,11 +177,33 @@ check("antigravity: streams text deltas, tool calls, conversation_id, and usage"
     `{"event":"result","result":{"conversation_id":"c3b66b04-872b-4fbe-a3a4-058a026ef20a","status":"SUCCESS","response":"Hello world.","usage":{"input_tokens":100,"output_tokens":20,"cache_read_tokens":50,"total_tokens":120}}}`,
   ]);
   assert.equal(p.sessionRef?.(), "c3b66b04-872b-4fbe-a3a4-058a026ef20a");
-  assert.equal(events.filter((e) => e.type === "tool_call").length, 1, "ACTIVE + DONE emit a single tool card");
+  const calls = events.filter((e) => e.type === "tool_call") as Array<{ detail?: { kind?: string; command?: string } }>;
+  assert.equal(calls.length, 1, "ACTIVE + DONE emit a single tool card");
+  assert.equal(calls[0]?.detail?.kind, "shell", "run_command with PascalCase CommandLine normalizes to shell");
+  assert.equal(calls[0]?.detail?.command, "echo hi");
   assert.equal(events.filter((e) => e.type === "tool_result").length, 1);
   assert.equal(lastText(events), "Hello world.");
   assert.equal(p.usage?.()?.tokens?.cacheRead, 50);
   assert.equal(types(events).filter((t) => t === "agent_end").length, 1);
+});
+
+check("antigravity: late-arriving tool parameters update the call and thinking steps stream reasoning", () => {
+  const p = antigravityStreamJsonParser();
+  const events = run(p, [
+    `{"event":"init","conversation_id":"conv-late"}`,
+    `{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"thinking","text_delta":"Checking files..."}}`,
+    `{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{}}}}`,
+    `{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/repo/src/index.ts"},"output":"ok"}}}`,
+    `{"event":"result","result":{"conversation_id":"conv-late","status":"SUCCESS","response":"Done."}}`,
+  ]);
+  assert.ok(events.some((e) => e.type === "message_update" && Array.isArray((e as any).message?.content) && (e as any).message.content[0]?.type === "thinking"));
+  const update = events.find((e) => e.type === "tool_execution_update") as any;
+  assert.ok(update, "late parameters emit tool_execution_update");
+  assert.equal(update.detail?.kind, "read");
+  assert.equal(update.detail?.path, "/repo/src/index.ts");
+  const assistantMsg = p.messages().find((m) => m.role === "assistant" && Array.isArray(m.content)) as any;
+  const toolUse = assistantMsg?.content?.find((b: any) => b.type === "tool_use");
+  assert.equal(toolUse?.detail?.path, "/repo/src/index.ts", "persisted tool_use block gets updated parameters and detail");
 });
 
 check("antigravity: ERROR result becomes a session.error", () => {

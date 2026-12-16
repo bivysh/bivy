@@ -187,6 +187,31 @@ describe("formatTool", () => {
     expect(f.title).toBe("Delegated");
     expect(f.query).toBe("audit the diff");
   });
+
+  it("formats PascalCase tool inputs (run_command, read_file, edit_file, write_file) with compact labels and diffs", () => {
+    const cmd = formatTool("run_command", { CommandLine: "pnpm run typecheck", toolSummary: "Run typecheck" });
+    expect(cmd.verb).toBe("Ran");
+    expect(cmd.glyph).toBe("terminal");
+    expect(cmd.command).toBe("pnpm run typecheck");
+    expect(cmd.summary).toBe("Run typecheck");
+    expect(toolRowLabel(cmd)).toBe("Run typecheck");
+
+    const read = formatTool("read_file", { Path: "/home/staging/.bivy/repos/bivysh__bivy/.bivy/worktrees/s1/packages/web/src/components/Composer.tsx" });
+    expect(read.verb).toBe("Read");
+    expect(read.target).toBe("Composer.tsx");
+    expect(toolRowLabel(read)).toBe("components/Composer.tsx");
+
+    const edit = formatTool("edit_file", { Path: "src/app.ts", Edits: [{ Target: "const a = 1;", Replacement: "const a = 2;\nconst b = 3;" }] });
+    expect(edit.verb).toBe("Edited");
+    expect(edit.added).toBe(2);
+    expect(edit.removed).toBe(1);
+    expect(edit.diffs).toHaveLength(1);
+
+    const write = formatTool("write_file", { Path: "src/new.ts", Content: "line1\nline2\n" });
+    expect(write.verb).toBe("Created");
+    expect(write.added).toBe(2);
+    expect(write.diffs).toHaveLength(1);
+  });
 });
 
 describe("tool-result outcome (exitCode / isError / truncated)", () => {

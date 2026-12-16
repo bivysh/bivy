@@ -103,4 +103,14 @@ const reloaded = withToolDetails([
 assert.equal((reloaded[1] as any).content[0].detail.kind, "shell");
 assert.equal(reloaded[0], plain, "messages without tool blocks are passed through");
 
+// PascalCase and multi-edit schemas (e.g. Antigravity's read_file/edit_file/write_file/
+// run_command/invoke_subagent/update_steps) normalize through the same general mapper.
+assert.deepEqual(shape(mapToolCall("read_file", { Path: "/repo/src/app.ts" })), { kind: "read", path: "/repo/src/app.ts" });
+assert.deepEqual(shape(mapToolCall("run_command", { CommandLine: "git status", toolSummary: "Check git status" })), { kind: "shell", command: "git status" });
+assert.deepEqual(shape(mapToolCall("edit_file", { Path: "a.ts", Target: "old", Replacement: "new" })), { kind: "edit", path: "a.ts", oldText: "old", newText: "new" });
+assert.deepEqual(shape(mapToolCall("edit_file", { Path: "a.ts", Edits: [{ Target: "foo", Replacement: "bar" }] })), { kind: "edit", path: "a.ts", oldText: "foo", newText: "bar" });
+assert.deepEqual(shape(mapToolCall("write_file", { Path: "b.ts", Content: "export {};\n" })), { kind: "write", path: "b.ts" });
+assert.deepEqual(shape(mapToolCall("invoke_subagent", { TypeName: "research", Role: "Codebase Researcher", Prompt: "Audit diff" })), { kind: "delegation", label: "research", description: "Audit diff" });
+assert.deepEqual(shape(mapToolCall("update_steps", { steps: [{ title: "Run tests", status: "done" }, { title: "Ship PR", status: "in_progress" }] })), { kind: "plan", text: "1/2 done · Ship PR" });
+
 console.log("runtime-tool-call-map: all tests passed");

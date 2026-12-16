@@ -75,10 +75,40 @@ function asRecord(input: unknown): Record<string, unknown> {
 
 /** First value among `keys` that is a non-empty string, else undefined. An array
  *  value (some agents pass argv) is joined with spaces so a `["ls","-la"]` command
- *  still renders. */
+ *  still renders. Falls back to canonical (case/separator-insensitive) key
+ *  matching so PascalCase schemas (`Path`, `CommandLine`, `Target`, `Content`)
+ *  normalize without agent-specific branches. */
+function field(o: Record<string, unknown>, ...keys: string[]): unknown {
+  for (const k of keys) {
+    if (o[k] !== undefined) return o[k];
+  }
+  const byCanon = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(o)) {
+    if (v === undefined) continue;
+    const c = canon(k);
+    if (!byCanon.has(c)) byCanon.set(c, v);
+  }
+  for (const k of keys) {
+    const v = byCanon.get(canon(k));
+    if (v !== undefined) return v;
+  }
+  return undefined;
+}
+
 function str(o: Record<string, unknown>, ...keys: string[]): string | undefined {
   for (const k of keys) {
     const v = o[k];
+    if (typeof v === "string" && v.length) return v;
+    if (Array.isArray(v) && v.every((x) => typeof x === "string") && v.length) return (v as string[]).join(" ");
+  }
+  const byCanon = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(o)) {
+    if (v === undefined) continue;
+    const c = canon(k);
+    if (!byCanon.has(c)) byCanon.set(c, v);
+  }
+  for (const k of keys) {
+    const v = byCanon.get(canon(k));
     if (typeof v === "string" && v.length) return v;
     if (Array.isArray(v) && v.every((x) => typeof x === "string") && v.length) return (v as string[]).join(" ");
   }
@@ -96,9 +126,9 @@ const EDIT = new Set([
   "edit", "editfile", "multiedit", "strreplace", "strreplaceeditor", "replace",
   "searchreplace", "applypatch", "patch", "filechange", "filechanges", "update", "modify",
 ]);
-const SEARCH = new Set(["search", "grep", "glob", "ripgrep", "rg", "find", "findfiles", "codebasesearch", "filesearch"]);
+const SEARCH = new Set(["search", "searchweb", "websearch", "grep", "glob", "ripgrep", "rg", "find", "findfiles", "codebasesearch", "filesearch"]);
 const FETCH = new Set(["fetch", "webfetch", "httpfetch", "geturl", "browse", "curl", "openurl"]);
-const PLAN = new Set(["plan", "updateplan", "setplan", "todo", "todowrite", "exitplanmode", "planmode"]);
+const PLAN = new Set(["plan", "updateplan", "setplan", "updatesteps", "todo", "todowrite", "exitplanmode", "planmode"]);
 // Sub-agent / delegation dispatch. Names lean specific (Claude's `Task`,
 // `dispatch_agent`, `spawn_agent`, an explicit `delegate`) so an ordinary tool
 // isn't misread as a delegation; a bare `agent`/`subagent` is included because
@@ -106,7 +136,7 @@ const PLAN = new Set(["plan", "updateplan", "setplan", "todo", "todowrite", "exi
 // still falls through to the opaque default, never a false "Delegated".
 const DELEGATE = new Set([
   "task", "agent", "subagent", "runagent", "runsubagent", "spawnagent",
-  "spawnsubagent", "dispatchagent", "delegate", "delegatetask", "agenttask",
+  "spawnsubagent", "invokesubagent", "dispatchagent", "delegate", "delegatetask", "agenttask",
   "startagent", "startrun",
   // Codex app-server 0.147+ first-class child lifecycle item.
   "subagentactivity",
@@ -146,7 +176,7 @@ export function mapToolCall(toolName: string, input: unknown, context: ToolCallM
   const o = asRecord(input);
 
   if (inToolSet(SHELL, toolName, key)) {
-    const command = str(o, "command", "cmd", "script", "input", "args");
+    const command = str(o, "command", "commandLine", "command_line", "cmd", "script", "input", "args");
     const delegated = command ? bivyDelegation(command) : undefined;
     if (delegated) return decorate({ kind: "delegation", ...delegated }, toolName, input, context);
     return command ? decorate({ kind: "shell", command, ...(str(o, "cwd", "workdir", "workingDir", "directory") ? { cwd: str(o, "cwd", "workdir", "workingDir", "directory") } : {}) }, toolName, input, context) : undefined;
@@ -158,8 +188,8 @@ export function mapToolCall(toolName: string, input: unknown, context: ToolCallM
     // app-server keys it by path (a map); `codex exec --json` sends an array of
     // `{path, kind}` entries. Derive the first touched path from either shape so
     // the patch renders as an edit card instead of an opaque blob.
+    const changes = field(o, "changes");
     if (!path) {
-      const changes = o.changes;
       if (Array.isArray(changes)) {
         const first = changes.find((c): c is Record<string, unknown> => !!c && typeof c === "object" && !Array.isArray(c));
         if (first) path = str(first, ...PATH_KEYS);
@@ -169,11 +199,17 @@ export function mapToolCall(toolName: string, input: unknown, context: ToolCallM
       }
     }
     if (!path) return undefined;
-    const oldText = str(o, "old_string", "oldString", "old", "before", "search");
-    const newText = str(o, "new_string", "newString", "new", "after", "replace", "replacement");
+    let oldText = str(o, "old_string", "oldString", "old", "before", "search", "target");
+    let newText = str(o, "new_string", "newString", "new", "after", "replace", "replacement");
+    const editList = field(o, "edits", "replacements");
+    if (!oldText && !newText && Array.isArray(editList) && editList.length === 1) {
+      const singleEdit = asRecord(editList[0]);
+      oldText = str(singleEdit, "old_string", "oldString", "old", "before", "search", "target");
+      newText = str(singleEdit, "new_string", "newString", "new", "after", "replace", "replacement");
+    }
     // An edit tool handed the whole file (OpenCode's and Grok's `edit` when
     // creating one) is a write, not an edit with nothing to diff.
-    if (!oldText && !newText && !o.changes && str(o, "content", "contents", "file_text")) {
+    if (!oldText && !newText && !changes && !Array.isArray(editList) && str(o, "content", "contents", "file_text")) {
       return decorate({ kind: "write", path }, toolName, input, context);
     }
     return decorate({ kind: "edit", path, ...(oldText ? { oldText } : {}), ...(newText ? { newText } : {}) }, toolName, input, context);
@@ -200,11 +236,28 @@ export function mapToolCall(toolName: string, input: unknown, context: ToolCallM
   }
 
   if (inToolSet(PLAN, toolName, key)) {
-    return decorate({ kind: "plan", ...(str(o, "plan", "text", "content", "message") ? { text: str(o, "plan", "text", "content", "message") } : {}) }, toolName, input, context);
+    let text = str(o, "plan", "text", "content", "message");
+    if (!text) {
+      const steps = field(o, "steps", "todos");
+      if (Array.isArray(steps) && steps.length) {
+        const active = steps.find((s) => {
+          const r = asRecord(s);
+          const status = str(r, "status");
+          return status === "in_progress" || status === "inProgress";
+        });
+        const done = steps.filter((s) => {
+          const status = str(asRecord(s), "status");
+          return status === "done" || status === "completed";
+        }).length;
+        const activeTitle = active ? str(asRecord(active), "title", "content", "step", "text") : undefined;
+        text = activeTitle ? `${done}/${steps.length} done · ${activeTitle}` : `${done}/${steps.length} steps done`;
+      }
+    }
+    return decorate({ kind: "plan", ...(text ? { text } : {}) }, toolName, input, context);
   }
 
   if (inToolSet(DELEGATE, toolName, key)) {
-    const label = str(o, "subagent_type", "subagentType", "agent", "agentType", "role", "name", "task_name", "taskName");
+    const label = str(o, "subagent_type", "subagentType", "typeName", "agent", "agentType", "role", "name", "task_name", "taskName");
     const description = str(o, "description", "task", "prompt", "instructions", "goal", "message");
     return decorate({ kind: "delegation", ...(label ? { label } : {}), ...(description ? { description } : {}) }, toolName, input, context);
   }

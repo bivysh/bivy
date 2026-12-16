@@ -179,6 +179,9 @@ assert.equal(lazyPi.capabilities.sessionRefIsPath, true, "pi resumes by transcri
 const aiderCaps = listRuntimes().find((r) => r.id === "aider")!.capabilities as Record<string, unknown>;
 assert.deepEqual(aiderCaps.inputModes, { queued: true, steer: false, outOfBand: false });
 assert.equal((aiderCaps.sessionActions as Record<string, unknown>).resume, false);
+const antigravityCaps = listRuntimes().find((r) => r.id === "antigravity")!.capabilities as Record<string, unknown>;
+assert.deepEqual(antigravityCaps.streamingBehaviors, ["steer"], "resumable CLI agents like Antigravity must advertise steer in the catalog");
+assert.deepEqual(antigravityCaps.inputModes, { queued: true, steer: true, outOfBand: false });
 
 // Newly promoted agents are present with their display names.
 const byId = Object.fromEntries(listRegisteredAgents().map((r) => [r.id, r]));

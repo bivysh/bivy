@@ -282,6 +282,10 @@ class ProcessSession implements RuntimeSession {
    * structured turn. Distinct from the stable Bivy session id. */
   private nativeSessionRef?: string;
   private upstreamSessionStarted: boolean;
+  /** Queued mid-turn steer waiting for the interrupted subprocess to exit. */
+  private pendingSteer?: { prompt: string; promptToSend: string };
+  private steeringAbort = false;
+  private activeRawPrompt?: string;
 
   constructor(private readonly runtimeOptions: ProcessRuntimeOptions, public readonly cwd: string, resumeId?: string) {
     this.id = resumeId ?? randomUUID();
@@ -434,8 +438,7 @@ class ProcessSession implements RuntimeSession {
     this.emitter.emit("event", event);
   }
 
-  async prompt(text: string, _options?: PromptOptions): Promise<void> {
-    if (this.streaming) throw new Error("Agent is already running.");
+  async prompt(text: string, options?: PromptOptions): Promise<void> {
     const prompt = text.trim();
     if (!prompt) return;
 
@@ -450,9 +453,36 @@ class ProcessSession implements RuntimeSession {
       promptToSend = prompt;
     }
 
-    this.messages.push({ role: "user", content: prompt, timestamp: Date.now() });
+    if (this.streaming) {
+      // Universal mid-turn steering for resumable CLI agents: cleanly interrupt
+      // the in-flight subprocess and immediately resume the same conversation
+      // with the user's steering direction.
+      if (!this.runtimeOptions.resumable || options?.streamingBehavior !== "steer") {
+        throw new Error("Agent is already running.");
+      }
+      this.pendingSteer = this.pendingSteer
+        ? {
+            prompt: `${this.pendingSteer.prompt}\n\n${prompt}`,
+            promptToSend: `${this.pendingSteer.promptToSend}\n\n${promptToSend}`,
+          }
+        : { prompt, promptToSend };
+      this.steeringAbort = true;
+      const child = this.child;
+      if (child) {
+        killProcessGroup(child, "SIGTERM");
+        setTimeout(() => killProcessGroup(child, "SIGKILL"), 2000).unref();
+      }
+      return;
+    }
+
     this.streaming = true;
-    this.emit({ type: "agent_start" });
+    await this.launchTurn(prompt, promptToSend, false);
+  }
+
+  private async launchTurn(prompt: string, promptToSend: string, isSteer: boolean): Promise<void> {
+    this.activeRawPrompt = prompt;
+    this.messages.push({ role: "user", content: prompt, timestamp: Date.now() });
+    if (!isSteer) this.emit({ type: "agent_start" });
     this.emit({ type: "turn_start" });
 
     // A resumed session continues the agent's own session id each turn via
@@ -492,6 +522,19 @@ class ProcessSession implements RuntimeSession {
     const prepareEnv = this.runtimeOptions.prepare
       ? (await Promise.resolve(this.runtimeOptions.prepare({ ...process.env, ...this.runtimeOptions.env, ...credentialEnv })).catch(() => undefined)) ?? {}
       : {};
+    // If abort() ran while credentials/prepare were resolving, don't spawn.
+    if (!this.streaming) return;
+    // If a steer arrived before spawn started, fold straight into it.
+    if (this.steeringAbort && this.pendingSteer) {
+      const steer = this.pendingSteer;
+      this.pendingSteer = undefined;
+      this.steeringAbort = false;
+      const combined = this.nativeSessionRef && this.upstreamSessionStarted && this.runtimeOptions.resumeArgs
+        ? steer.promptToSend
+        : `${promptToSend}\n\n${steer.promptToSend}`;
+      await this.launchTurn(steer.prompt, combined, true);
+      return;
+    }
     // Credential preflight: if the agent has no usable credential, surface a
     // clear, actionable error instead of spawning a subprocess that dies with an
     // opaque upstream 401 (e.g. Codex's "unexpected status 401 Unauthorized:
@@ -569,7 +612,10 @@ class ProcessSession implements RuntimeSession {
         const usage = activeParser.usage?.();
         if (usage) this.lastUsage = usage;
       }
-      for (const event of events) this.emit(event);
+      for (const event of events) {
+        if (this.steeringAbort && (event.type === "turn_end" || event.type === "agent_end")) continue;
+        this.emit(event);
+      }
     };
     const feedParser = (activeParser: CliParser, text: string) => {
       lineBuf += text;
@@ -604,6 +650,43 @@ class ProcessSession implements RuntimeSession {
     });
     child.on("close", (code, signal) => {
       this.child = undefined;
+      if (this.steeringAbort && this.pendingSteer) {
+        const steer = this.pendingSteer;
+        this.pendingSteer = undefined;
+        this.steeringAbort = false;
+        if (parser) {
+          if (lineBuf.trim()) parser.onLine(lineBuf);
+          lineBuf = "";
+          const learnedRef = parser.sessionRef?.()?.trim();
+          if (learnedRef) {
+            this.nativeSessionRef = learnedRef;
+            this.upstreamSessionStarted = true;
+          }
+          if (!messagesPushed) {
+            const sealed = parser.sealPartial?.() ?? { messages: parser.messages(), text: "" };
+            for (const message of sealed.messages) this.messages.push(message);
+            if (sealed.text) this.emit({ type: "message_boundary", message: { role: "assistant", content: sealed.text } });
+          }
+        } else {
+          const partial = stripAnsi(stdout.trim());
+          if (partial) {
+            this.messages.push({ role: "assistant", content: partial });
+            this.emit({ type: "message_boundary", message: { role: "assistant", content: partial } });
+          }
+        }
+        const canResume = Boolean(this.nativeSessionRef && this.upstreamSessionStarted && this.runtimeOptions.resumeArgs);
+        const nextPromptToSend = canResume || !this.activeRawPrompt
+          ? steer.promptToSend
+          : `[Previous request interrupted before completion: ${this.activeRawPrompt}]\n\n${steer.promptToSend}`;
+        void this.launchTurn(steer.prompt, nextPromptToSend, true).catch((err) => {
+          this.streaming = false;
+          const msg = err instanceof Error ? err.message : String(err);
+          this.emit({ type: "session.error", error: msg });
+          this.emit({ type: "turn_end" });
+          this.emit({ type: "agent_end", code: 1, signal: null });
+        });
+        return;
+      }
       this.streaming = false;
       if (parser) {
         // Flush any trailing partial line, then let the parser close the turn.
@@ -646,6 +729,9 @@ class ProcessSession implements RuntimeSession {
   }
 
   async abort(): Promise<void> {
+    // Cancel any queued steer so an explicit Stop always terminates cleanly.
+    this.pendingSteer = undefined;
+    this.steeringAbort = false;
     // Capture the live child now — not inside the timer below — so a fast
     // re-spawn (a new prompt() started after this turn's process has already
     // exited) can never be caught by the delayed SIGKILL: the timer always
@@ -688,8 +774,11 @@ export class ProcessRuntime implements AgentRuntime {
       // default and the picker must not render a control that no-ops.
       modelSelection: Boolean(options.model?.models.length),
       packages: false,
-      // Resume only when the runtime was configured for it (e.g. Codex).
+      // Resume only when the runtime was configured for it (e.g. Codex, Antigravity).
       resume: Boolean(options.resumable),
+      // Resumable CLI runtimes support mid-turn steering by cleanly interrupting
+      // the active turn and resuming the same conversation with the new prompt.
+      ...(options.resumable ? { streamingBehaviors: ["steer"] } : {}),
       fork: false,
       // Usage reporting when a usage-emitting parser is wired (see getUsage).
       usageReporting: Boolean(options.usageReporting),
