@@ -122,7 +122,9 @@ function basename(path: string): string {
 }
 
 function compactPath(path: string): string {
-  const trimmed = path.replace(/[\\/]+$/, "");
+  let end = path.length;
+  while (end > 0 && (path[end - 1] === "/" || path[end - 1] === "\\")) end--;
+  const trimmed = path.slice(0, end);
   if (trimmed.length <= 40) return path;
   const parts = trimmed.split(/[\\/]/).filter(Boolean);
   if (parts.length <= 2) return path;
