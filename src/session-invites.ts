@@ -34,12 +34,23 @@ export interface SessionInvite {
 
 /** What a guest may send, by mode. Every command must name the invite's
  * session, except the few that only list what the guest may see. */
-const VIEW_COMMANDS = ["session.open", "history", "session.checkpoints", "session.presence.get", "attachment.fetch"];
+const VIEW_COMMANDS = [
+  "session.open", "history", "session.checkpoints", "session.presence.get", "attachment.fetch",
+  "files.list", "files.read", "files.search",
+  "apps.list", "apps.offers", "apps.open", "apps.notes", "apps.scenarios",
+];
 const PROMPT_COMMANDS = [
   ...VIEW_COMMANDS,
   "prompt", "abort", "approval", "session.question.answer", "session.turn_attention.resolve", "session.limit_retry",
   "session.presence.draft", "model.select", "thinking.set_level",
+  "apps.showMe", "apps.annotate", "apps.pin", "apps.pinState",
 ];
+/** Commands whose `path` field names a workspace-confined file or preview route,
+ *  never a session JSONL file path. All other commands strip `path` so a guest
+ *  can never redirect a session-lifecycle handler to another session's file. */
+const PATH_SCOPED_GUEST_COMMANDS: ReadonlySet<string> = new Set([
+  "files.list", "files.read", "files.search", "apps.open", "apps.annotate",
+]);
 export const GUEST_COMMANDS: Record<InviteMode, ReadonlySet<string>> = {
   view: new Set(VIEW_COMMANDS),
   prompt: new Set(PROMPT_COMMANDS),
@@ -166,9 +177,11 @@ export function guestMayRun(invite: Pick<SessionInvite, "sessionId" | "mode">, c
  * explicit path ahead of `sessionId`, and a guest only ever acts on its invited
  * session, by id.
  */
-export function guestCommand<T extends { kind?: unknown; requestId?: unknown; path?: unknown }>(invite: Pick<SessionInvite, "id" | "sessionId" | "mode">, command: T, sessionOf: (command: Record<string, unknown>) => string | undefined): { ok: true; command: Omit<T, "path"> } | { ok: false; reason: string; requestId?: string } {
-  const { path: _path, ...rest } = command;
-  const scoped = (typeof rest.requestId === "string" ? { ...rest, requestId: guestRequestId(invite.id, rest.requestId) } : rest) as Omit<T, "path">;
+export function guestCommand<T extends { kind?: unknown; requestId?: unknown; path?: unknown }>(invite: Pick<SessionInvite, "id" | "sessionId" | "mode">, command: T, sessionOf: (command: Record<string, unknown>) => string | undefined): { ok: true; command: Omit<T, "path"> & { path?: unknown } } | { ok: false; reason: string; requestId?: string } {
+  const kind = typeof command.kind === "string" ? command.kind : "";
+  const { path: rawPath, ...rest } = command;
+  const withSafePath = PATH_SCOPED_GUEST_COMMANDS.has(kind) && rawPath !== undefined ? { ...rest, path: rawPath } : rest;
+  const scoped = (typeof rest.requestId === "string" ? { ...withSafePath, requestId: guestRequestId(invite.id, rest.requestId) } : withSafePath) as Omit<T, "path"> & { path?: unknown };
   const allowed = guestMayRun(invite, scoped, sessionOf);
   if (!allowed.ok) return { ok: false, reason: allowed.reason, requestId: typeof scoped.requestId === "string" ? scoped.requestId : undefined };
   return { ok: true, command: scoped };

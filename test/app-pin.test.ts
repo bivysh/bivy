@@ -125,3 +125,51 @@ test("marks sent to the agent become a pin, which a later run answers from evide
     assert.equal(latest(pair[1]!.id), "changed");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("desktop-width pins auto-resolve using matching viewport screenshots", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bivy-pin-desktop-"));
+  try {
+    fs.mkdirSync(path.join(dir, "dist"));
+    fs.writeFileSync(path.join(dir, "dist/index.html"), "<h1>v0</h1>");
+    const desktopPage = (width: number, from = 0, to = 0) => {
+      const rgb = Buffer.alloc(width * 200 * 3, 255);
+      if (to > from) rgb.fill(0, from * width * 3, to * width * 3);
+      return encodePng(width, 200, rgb);
+    };
+    let painted: [number, number] = [0, 0];
+    const seenWidths: number[] = [];
+    const take = async (views: { view: { id: string; name: string } }[], request: { widths: number[] }, outDir: string) => {
+      const width = request.widths[0] ?? 390;
+      seenWidths.push(width);
+      fs.mkdirSync(outDir, { recursive: true });
+      const file = path.join(outDir, `shot-${width}.png`);
+      fs.writeFileSync(file, desktopPage(width, painted[0], painted[1]));
+      return [{ viewId: views[0]!.view.id, view: views[0]!.view.name, width, theme: "light" as const, file }];
+    };
+    const published: AppPin[] = [];
+    const pins: PinSink = { publish: (pin) => { published.push(pin); return pin; } };
+    const registry = new AppRegistry();
+    const service = new AppService(registry, undefined, terminals, { screenshots: { enabled: () => true, take: take as never }, pins, settleMs: 0 });
+    const app = service.publish("s", dir, { version: 1, name: "Dashboard", views: [{ kind: "web", name: "Web", source: { kind: "static", directory: "dist" } }] });
+    const view = app.views[0]!;
+    await service.annotate("s", {
+      appId: app.id,
+      viewId: view.id,
+      viewport: { width: 1280, height: 800 },
+      selectors: [],
+      strokes: [{ tool: "box", points: [[900, 20], [1100, 60]] }],
+    });
+    const { pins: [desktopPin] } = service.pin("s", { appId: app.id, viewId: view.id, words: "Sidebar button misaligned" });
+    assert.equal(desktopPin!.state, "open");
+
+    service.runStarted("s");
+    await new Promise((r) => setTimeout(r, 20));
+    fs.writeFileSync(path.join(dir, "dist/index.html"), "<h1>v1</h1>");
+    painted = [25, 55];
+    service.turnChanged("s");
+    await service.runEnded("s");
+
+    assert.ok(seenWidths.includes(1280), "captures matching desktop width for open desktop pins");
+    assert.equal(published.filter((p) => p.id === desktopPin!.id).at(-1)!.state, "changed");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -46,7 +46,7 @@ export interface RegisteredView {
   /** Reviewer notes from shared links, newest last, capped. */
   notes?: ReviewerNote[];
   /** Recent screenshots for Compare and review cards, newest last (agent screenshots on only). */
-  shots?: { revision: number; at: number; png: Buffer; path?: string }[];
+  shots?: { revision: number; at: number; png: Buffer; path?: string; width?: number }[];
   /** When the preview was last opened: the view Show me picks by default. */
   openedAt?: number;
   /** Where a static snapshot came from, so a turn can re-take it. */

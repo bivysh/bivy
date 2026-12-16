@@ -4,6 +4,8 @@ import { useState } from "react";
 import { primaryPr, type GithubContext, type PrRef } from "@bivy/core";
 import type { BadgeTone } from "./Badge.js";
 import { Sheet } from "./Sheet.js";
+import { controller } from "../store/useStore.js";
+import { buildCreatePrPrompt } from "../changeReviewPrompt.js";
 
 // Ports the stranded GitHub UX (PRs #219 context menu + #220 status pill/action
 // sheet) into the React client. Shows a pill for the active session's GitHub
@@ -99,6 +101,19 @@ export function GithubPill({ gh }: { gh: GithubContext }) {
               <span>{a.label}</span>
             </a>
           ))}
+          {gh.branch && (!pr || pr.state === "closed") && (
+            <button
+              type="button"
+              className="sheet-action gh-link"
+              onClick={() => {
+                controller.prefillComposer(buildCreatePrPrompt([], gh.branch));
+                setOpen(false);
+              }}
+            >
+              <GhIcon />
+              <span>Create pull request with agent</span>
+            </button>
+          )}
         </Sheet>
       )}
     </>

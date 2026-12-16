@@ -7,7 +7,14 @@ import test from "node:test";
 import type { AccountAutomationRun, TranscriptEntry } from "@bivy/core";
 import { isListedAutomation } from "../packages/web/src/automationList.js";
 import { compactCronSummary, formatAutomationMoment, formatNextAutomationRun } from "../packages/web/src/automationPresentation.js";
-import { buildChangeSetReviewPrompt, buildFileReviewPrompt, type ReviewPromptFile } from "../packages/web/src/changeReviewPrompt.js";
+import {
+  aggregateSessionChanges,
+  buildChangeSetReviewPrompt,
+  buildCreatePrPrompt,
+  buildDiffNotesReviewPrompt,
+  buildFileReviewPrompt,
+  type ReviewPromptFile,
+} from "../packages/web/src/changeReviewPrompt.js";
 import { captureChatScroll, restoredChatScrollTop } from "../packages/web/src/chatScroll.js";
 import { nativeSessionLink } from "../packages/web/src/native-session-link.js";
 import { runGroup } from "../packages/web/src/components/RunHistory.js";
@@ -122,6 +129,40 @@ test("review prompts name the file, cap long change sets and list only failed ch
   assert.doesNotMatch(set, /file-30/);
   assert.match(set, /Failed checks to investigate: unit tests/);
   assert.doesNotMatch(set, /Failed checks to investigate: typecheck/);
+  assert.match(buildCreatePrPrompt([file], "feat/login"), /branch `feat\/login`/);
+  const notesPrompt = buildDiffNotesReviewPrompt([
+    { id: "n1", path: "src/auth.ts", side: "new", line: 42, code: "return token;", note: "Check expiry first" },
+  ]);
+  assert.match(notesPrompt, /`src\/auth\.ts:42`/);
+  assert.match(notesPrompt, /Check expiry first/);
+});
+
+test("aggregateSessionChanges folds multi-turn edits into net session diff and drops cancelled files", () => {
+  const net = aggregateSessionChanges([
+    {
+      id: "t1",
+      at: 1,
+      files: [
+        { path: "a.ts", status: "modified", oldText: "v0", newText: "v1", binary: false },
+        { path: "temp.ts", status: "added", oldText: "", newText: "scratch", binary: false },
+        { path: "reverted.ts", status: "modified", oldText: "same", newText: "changed", binary: false },
+      ],
+    },
+    {
+      id: "t2",
+      at: 2,
+      files: [
+        { path: "a.ts", status: "modified", oldText: "v1", newText: "v2", binary: false },
+        { path: "temp.ts", status: "deleted", oldText: "scratch", newText: "", binary: false },
+        { path: "reverted.ts", status: "modified", oldText: "changed", newText: "same", binary: false },
+        { path: "new.ts", status: "added", oldText: "", newText: "hello", binary: false },
+      ],
+    },
+  ]);
+  assert.deepEqual(net, [
+    { path: "a.ts", status: "modified", oldText: "v0", newText: "v2", binary: false },
+    { path: "new.ts", status: "added", oldText: "", newText: "hello", binary: false },
+  ]);
 });
 
 test("native session links accept only same-origin session/run paths", () => {

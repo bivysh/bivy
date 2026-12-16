@@ -34,6 +34,22 @@ assert.deepEqual(framed.command, { kind: "session.open", sessionId: "s1", reques
 const refused = guestCommand(view, { kind: "prompt", sessionId: "s1", requestId: "r2" }, sessionOf);
 assert.ok(!refused.ok && refused.requestId === guestRequestId("inv-1", "r2"), "a refusal answers in the guest's namespace");
 
+// View guests can inspect the invited session's files and live previews (keeping
+// workspace/preview paths), but never machine-wide listings or another session.
+const fileRead = guestCommand(view, { kind: "files.read", sessionId: "s1", path: "src/index.ts", requestId: "r3" }, sessionOf);
+assert.ok(fileRead.ok);
+assert.deepEqual(fileRead.command, { kind: "files.read", sessionId: "s1", path: "src/index.ts", requestId: guestRequestId("inv-1", "r3") });
+assert.equal(guestMayRun(view, { kind: "files.read", sessionId: "s2", path: "src/index.ts" }, sessionOf).ok, false);
+assert.equal(guestMayRun(view, { kind: "apps.list", sessionId: "s1" }, sessionOf).ok, true);
+assert.equal(guestMayRun(view, { kind: "apps.list" }, sessionOf).ok, false, "machine-wide apps.list is forbidden for guests");
+assert.equal(guestMayRun(view, { kind: "apps.offers" }, sessionOf).ok, false, "machine-wide apps.offers is forbidden for guests");
+assert.equal(guestMayRun(view, { kind: "apps.open", sessionId: "s1", appId: "a1", viewId: "v1", path: "/settings" }, sessionOf).ok, true);
+assert.equal(guestMayRun(view, { kind: "apps.pin", sessionId: "s1" }, sessionOf).ok, false, "viewers cannot create pins");
+assert.equal(guestMayRun(prompt, { kind: "apps.pin", sessionId: "s1" }, sessionOf).ok, true, "prompters can collaborate on pins");
+for (const kind of ["apps.publish", "apps.adopt", "apps.remove", "apps.share", "apps.unshare"]) {
+  assert.equal(guestMayRun(prompt, { kind, sessionId: "s1" }, sessionOf).ok, false, `${kind} stays owner-only`);
+}
+
 // Events: their session, their replies, and a cut session list only.
 assert.ok(guestEvent(view, { type: "session.event", sessionId: "s1" }));
 assert.equal(guestEvent(view, { type: "session.event", sessionId: "s2" }), null);
