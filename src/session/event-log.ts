@@ -123,7 +123,7 @@ export function mergeBases(logged: RuntimeMessage[], runtime: readonly RuntimeMe
   // persisted by an older affected node repair themselves when next opened.
   const merged: RuntimeMessage[] = [];
   const keys: string[] = [];
-  const known = new Set<string>();
+  const known = new Map<string, number>();
   const identities = new Map<string, number>();
   const identityOf = (m: RuntimeMessage): string => {
     const identified = m as RuntimeMessage & { id?: unknown; timestamp?: unknown };
@@ -139,14 +139,15 @@ export function mergeBases(logged: RuntimeMessage[], runtime: readonly RuntimeMe
     if (index !== undefined) {
       known.delete(keys[index]!);
       keys[index] = key;
-      known.add(key);
+      known.set(key, index);
       merged[index] = m;
       return false;
     }
-    known.add(key);
+    const nextIdx = merged.length;
+    known.set(key, nextIdx);
     keys.push(key);
     merged.push(m);
-    if (identity) identities.set(identity, merged.length - 1);
+    if (identity) identities.set(identity, nextIdx);
     return true;
   };
   for (const m of logged) add(m);
@@ -214,7 +215,8 @@ export function mergeBases(logged: RuntimeMessage[], runtime: readonly RuntimeMe
   };
   for (const m of runtime) {
     const key = JSON.stringify(m);
-    if (known.has(key)) { sequence.push({ anchor: merged[keys.indexOf(key)]! }); continue; }
+    const knownIdx = known.get(key);
+    if (knownIdx !== undefined) { sequence.push({ anchor: merged[knownIdx]! }); continue; }
     const identity = identityOf(m);
     if (identity && identities.has(identity)) { add(m); sequence.push({ anchor: m }); continue; } // streaming refinement of a known turn
     if (coveredByLogged(m)) { // reopen re-serialization already in the base

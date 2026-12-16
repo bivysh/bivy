@@ -322,6 +322,33 @@ function hardenGitConfigPerms(dest: string): void {
   }
 }
 
+const repoFetchAt = new Map<string, number>();
+const repoBackgroundFetches = new Map<string, Promise<void>>();
+
+function repoFetchFreshnessMs(): number {
+  const raw = Number(process.env.BIVY_REPO_FETCH_FRESHNESS_MS ?? 60_000);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 60_000;
+}
+
+async function fetchRepoCheckout(dest: string, url: string, env: NodeJS.ProcessEnv, cc: string[]): Promise<void> {
+  // Rewrite origin to the clean URL. This also MIGRATES any pre-existing
+  // clone whose remote still carries an embedded token from before this fix.
+  await exec("git", ["-C", dest, "remote", "set-url", "origin", url], { cwd: dest });
+  await configureRepoCredentialHelper((a) => exec("git", a, { cwd: dest }), dest);
+  await exec("git", ["-C", dest, ...cc, "fetch", "--all", "--prune"], { cwd: dest, timeout: 120_000, env });
+  repoFetchAt.set(dest, Date.now());
+  // Re-point origin/HEAD at the remote's CURRENT default branch. If origin/HEAD
+  // already exists locally, refresh it in the background so session startup
+  // doesn't wait on a second GitHub round-trip.
+  const hasHead = await exec("git", ["-C", dest, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"], { cwd: dest })
+    .then(() => true, () => false);
+  if (hasHead) {
+    void exec("git", ["-C", dest, "remote", "set-head", "origin", "--auto"], { cwd: dest }).catch(() => {});
+  } else {
+    await exec("git", ["-C", dest, "remote", "set-head", "origin", "--auto"], { cwd: dest });
+  }
+}
+
 export async function cloneOrUpdateRepo(opts: { owner: string; repo: string; token?: string; root: string }): Promise<string> {
   const dest = path.join(opts.root, `${opts.owner}__${opts.repo}`);
   // Keep the remote URL token-free; auth flows through the daemon credential
@@ -342,18 +369,22 @@ export async function cloneOrUpdateRepo(opts: { owner: string; repo: string; tok
   // ran when `.git` was entirely absent. Validate first; if it's broken, fall
   // through and rebuild it.
   if (await isReusableCheckout(dest)) {
+    const freshnessMs = repoFetchFreshnessMs();
+    const lastFetched = repoFetchAt.get(dest) ?? 0;
+    const fresh = freshnessMs > 0 && lastFetched > 0 && Date.now() - lastFetched < freshnessMs;
+    if (fresh) {
+      // Recently fetched: let session startup branch immediately from cached
+      // refs and trigger a deduplicated background refresh for the next session.
+      if (!repoBackgroundFetches.has(dest)) {
+        const bg = fetchRepoCheckout(dest, url, env, cc)
+          .catch(() => {})
+          .finally(() => { repoBackgroundFetches.delete(dest); });
+        repoBackgroundFetches.set(dest, bg);
+      }
+      return dest;
+    }
     try {
-      // Rewrite origin to the clean URL. This also MIGRATES any pre-existing
-      // clone whose remote still carries an embedded token from before this fix.
-      await exec("git", ["-C", dest, "remote", "set-url", "origin", url], { cwd: dest });
-      await configureRepoCredentialHelper((a) => exec("git", a, { cwd: dest }), dest);
-      await exec("git", ["-C", dest, ...cc, "fetch", "--all", "--prune"], { cwd: dest, timeout: 120_000, env });
-      // Re-point origin/HEAD at the remote's CURRENT default branch. Without
-      // this a cached checkout keeps whatever default it recorded at first
-      // clone, so if the repo's default later changed (e.g. main → master) a new
-      // session would branch off the stale remote default. --auto is best-effort
-      // and only rewrites the local origin/HEAD pointer, never a branch.
-      await exec("git", ["-C", dest, "remote", "set-head", "origin", "--auto"], { cwd: dest });
+      await fetchRepoCheckout(dest, url, env, cc);
     } catch {
       // offline / fetch failed — reuse the existing checkout as-is
     }

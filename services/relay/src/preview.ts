@@ -14,7 +14,7 @@ interface Pending { peer: Peer; resolve: (stream: Duplex) => void; reject: (erro
 const IDLE_STREAM_MS = 4_000;
 /** One wake request per sleeping node per window; reloads in between just wait. */
 const WAKE_WINDOW_MS = 20_000;
-const STARTING_PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="4"><title>Starting…</title><style>body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#444;background:#fafafa}@media(prefers-color-scheme:dark){body{color:#ccc;background:#111}}</style><main role="status"><p>Starting this preview. The machine was asleep; this page reloads by itself.</p></main>`;
+const STARTING_PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="2"><title>Starting…</title><style>body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#444;background:#fafafa}@media(prefers-color-scheme:dark){body{color:#ccc;background:#111}}</style><main role="status"><p>Starting this preview. The machine was asleep; this page reloads by itself.</p></main>`;
 const HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"]);
 function headers(input: http.IncomingHttpHeaders): http.OutgoingHttpHeaders {
   const blocked = new Set([...HOP, ...(input.connection ?? "").toLowerCase().split(",").map((s) => s.trim())]);

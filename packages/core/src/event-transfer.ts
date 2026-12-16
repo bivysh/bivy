@@ -6,25 +6,35 @@ import type { Command, ServerEvent } from "./protocol.js";
 import { TRANSFER_PAGE_BYTES, MAX_TRANSFER_BYTES } from "./wire-format.js";
 export { TRANSFER_PAGE_BYTES, MAX_TRANSFER_BYTES };
 const MAX_QUEUED_BYTES = 8 * 1024 * 1024;
+/** Pipelined pages in flight simultaneously — cuts large transcript/attachment
+ *  delivery latency by ~4× over mobile/high-RTT links while keeping relay frame
+ *  bursts tightly bounded. */
+const TRANSFER_WINDOW = 4;
 
 interface Offer { id: string; bytes: number; key: string; iv: string; pageBytes: number }
+interface InFlightPage {
+  offset: number;
+  requestId: string;
+  retries: number;
+  timer: ReturnType<typeof setTimeout>;
+}
 interface Pending {
   offer: Offer;
   envelope: ServerEvent;
   bytes: Uint8Array<ArrayBuffer>;
-  offset: number;
-  requestId: string;
-  retries: number;
+  nextOffset: number;
+  receivedBytes: number;
+  inFlight: Map<number, InFlightPage>;
+  completing: boolean;
 }
 
 /** Deliver complete events in wire order. A history snapshot and its baseline
  * are never exposed partially; later live events wait behind that snapshot.
- * Only one page is in flight, with bounded retries and memory. */
+ * Up to TRANSFER_WINDOW pages are pipelined in flight, with bounded retries and memory. */
 export class EventTransferReceiver {
   private queue: ServerEvent[] = [];
   private queuedBytes = 0;
   private pending?: Pending;
-  private timer?: ReturnType<typeof setTimeout>;
   private generation = 0;
 
   constructor(private deps: {
@@ -62,40 +72,74 @@ export class EventTransferReceiver {
       this.deps.emit({ type: "session.error", code: "delivery_invalid", sessionId: event.sessionId, requestId: event.requestId, error: "Invalid large-response transfer. Update the app and retry." });
       return;
     }
-    this.pending = { offer, envelope: event, bytes: new Uint8Array(offer.bytes), offset: 0, requestId: "", retries: 0 };
-    this.request();
+    this.pending = {
+      offer,
+      envelope: event,
+      bytes: new Uint8Array(offer.bytes),
+      nextOffset: 0,
+      receivedBytes: 0,
+      inFlight: new Map(),
+      completing: false,
+    };
+    this.fillWindow();
   }
 
-  private request(): void {
+  private fillWindow(): void {
     const pending = this.pending;
-    if (!pending) return;
-    pending.requestId = `transfer-${crypto.randomUUID()}`;
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
+    if (!pending || pending.completing) return;
+    while (pending.inFlight.size < TRANSFER_WINDOW && pending.nextOffset < pending.offer.bytes) {
+      const offset = pending.nextOffset;
+      pending.nextOffset += TRANSFER_PAGE_BYTES;
+      this.requestPage(pending, offset, 0);
+    }
+  }
+
+  private requestPage(pending: Pending, offset: number, retries: number): void {
+    if (this.pending !== pending || pending.completing) return;
+    const reqId = `transfer-${crypto.randomUUID()}`;
+    const existing = pending.inFlight.get(offset);
+    if (existing) clearTimeout(existing.timer);
+    const timer = setTimeout(() => {
       if (this.pending !== pending) return;
-      if (++pending.retries <= 2) this.request();
+      const cur = pending.inFlight.get(offset);
+      if (!cur || cur.requestId !== reqId) return;
+      if (retries + 1 <= 2) this.requestPage(pending, offset, retries + 1);
       else this.fail("Large-response delivery timed out. Retry to synchronize.");
     }, this.deps.timeoutMs ?? 10_000);
-    void this.deps.send({ kind: "transfer.read", transferId: pending.offer.id, offset: pending.offset, requestId: pending.requestId })
+    pending.inFlight.set(offset, { offset, requestId: reqId, retries, timer });
+    void this.deps.send({ kind: "transfer.read", transferId: pending.offer.id, offset, requestId: reqId })
       .catch(() => { if (this.pending === pending) this.fail("Could not request the next response page. Retry to synchronize."); });
+  }
+
+  private clearInFlight(pending?: Pending): void {
+    if (!pending) return;
+    for (const slot of pending.inFlight.values()) clearTimeout(slot.timer);
+    pending.inFlight.clear();
   }
 
   private async part(event: ServerEvent): Promise<void> {
     const pending = this.pending;
+    if (!pending || pending.completing || event.transferId !== pending.offer.id || typeof event.offset !== "number") return;
+    const slot = pending.inFlight.get(event.offset);
     // Other paired clients use the same encrypted room; their replies are not ours.
-    if (!pending || event.requestId !== pending.requestId || event.transferId !== pending.offer.id || event.offset !== pending.offset) return;
-    clearTimeout(this.timer);
+    if (!slot || event.requestId !== slot.requestId) return;
+    clearTimeout(slot.timer);
+    pending.inFlight.delete(event.offset);
     if (typeof event.error === "string") { this.fail(event.error); return; }
     try {
       if (typeof event.data !== "string" || event.data.length > Math.ceil(TRANSFER_PAGE_BYTES / 3) * 4) throw new Error("Invalid response page.");
       const bytes = unb64(event.data);
-      if (bytes.length !== Math.min(TRANSFER_PAGE_BYTES, pending.offer.bytes - pending.offset)) throw new Error("Incomplete response page.");
-      pending.bytes.set(bytes, pending.offset);
-      pending.offset += bytes.length;
-      pending.retries = 0;
-      if (pending.offset < pending.offer.bytes) { this.request(); return; }
+      const expected = Math.min(TRANSFER_PAGE_BYTES, pending.offer.bytes - event.offset);
+      if (bytes.length !== expected) throw new Error("Incomplete response page.");
+      pending.bytes.set(bytes, event.offset);
+      pending.receivedBytes += bytes.length;
+      if (pending.receivedBytes < pending.offer.bytes) {
+        this.fillWindow();
+        return;
+      }
       // Reject duplicate final pages while the authenticated decryption is asynchronous.
-      pending.requestId = "";
+      pending.completing = true;
+      this.clearInFlight(pending);
       const generation = this.generation;
       const fromHex = (value: string) => Uint8Array.from(value.match(/../g)!, pair => parseInt(pair, 16));
       const key = await crypto.subtle.importKey("raw", fromHex(pending.offer.key), "AES-GCM", false, ["decrypt"]);
@@ -114,28 +158,26 @@ export class EventTransferReceiver {
     }
   }
 
-  private fail(message: string): void {
-    const envelope = this.pending?.envelope;
-    this.reset();
-    this.deps.emit({ type: "session.error", code: "delivery_failed", sessionId: envelope?.sessionId, requestId: envelope?.requestId, error: message });
-    // Dropping queued events invalidates the stream. Reconnect triggers the
-    // existing history/replay recovery; never apply a tail as a full snapshot.
-    this.deps.fault(message);
-  }
-
   private drain(): void {
     while (!this.pending && this.queue.length) {
       const next = this.queue.shift()!;
-      this.queuedBytes -= new TextEncoder().encode(JSON.stringify(next)).length;
+      this.queuedBytes = Math.max(0, this.queuedBytes - new TextEncoder().encode(JSON.stringify(next)).length);
       this.deliver(next);
     }
   }
 
+  private fail(message: string): void {
+    const envelope = this.pending?.envelope;
+    this.reset();
+    if (envelope) this.deps.emit({ type: "session.error", code: "delivery_failed", sessionId: envelope.sessionId, requestId: envelope.requestId, error: message });
+    this.deps.fault(message);
+  }
+
   reset(): void {
-    clearTimeout(this.timer);
+    this.generation++;
+    this.clearInFlight(this.pending);
     this.pending = undefined;
     this.queue = [];
     this.queuedBytes = 0;
-    this.generation++;
   }
 }

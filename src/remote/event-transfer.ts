@@ -25,8 +25,8 @@ export class EventTransferStore {
     }
   }
 
-  offer(event: unknown): Record<string, unknown> | null {
-    const body = Buffer.from(JSON.stringify(event));
+  offer(event: unknown, serialized?: string): Record<string, unknown> | null {
+    const body = Buffer.from(serialized ?? JSON.stringify(event));
     if (body.length <= this.inlineBytes) return null;
     const source = event as Record<string, unknown>;
     const context = { sessionId: source.sessionId, requestId: source.requestId };
