@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Petter André Sjulstad
 import { useEffect, useState } from "react";
-import { useAppState, controller } from "../store/useStore.js";
+import { shallowEqual, useAppSelector, controller } from "../store/useStore.js";
 import { StatusIcon, Toast } from "./Toast.js";
 import { accountUnavailableMessage, accountPresentationMessage } from "../client-config.js";
 import { showAccountExtension } from "../packaged-client.js";
@@ -19,7 +19,10 @@ function dismissDelay(raw: string): number {
 }
 
 export function ErrorToast() {
-  const { presentation: { error, errorActions } } = useAppState();
+  const { error, errorActions } = useAppSelector(
+    (s) => ({ error: s.presentation.error, errorActions: s.presentation.errorActions }),
+    shallowEqual,
+  );
   const [expanded, setExpanded] = useState(false);
   const accountAction = useAccountAction({
     onDone: (message) => { controller.store.setError(""); controller.store.setNotice(message); },

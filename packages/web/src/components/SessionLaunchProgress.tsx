@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { ModelInfo, SessionLaunchCheckpointId, SessionLaunchProgress } from "@bivy/core";
 import { Spinner } from "./Spinner.js";
 import { LaunchModelChoice } from "./LaunchModelChoice.js";
-import { useAppState } from "../store/useStore.js";
+import { useAppSelector } from "../store/useStore.js";
 
 const CHECKPOINTS: ReadonlyArray<{ id: SessionLaunchCheckpointId; label: string; skippedLabel?: string }> = [
   { id: "account", label: "Checking account and provider access" },
@@ -39,7 +39,7 @@ export function SessionLaunchProgressView({
   const choice = progress.modelChoice;
   // When the chat already shows the failure as an error card (with its fixes),
   // the failed step points there instead of repeating the message.
-  const errorShownBelow = useAppState().activeSession.transcript.some((entry) => entry.role === "error");
+  const errorShownBelow = useAppSelector((s) => s.activeSession.transcript.some((entry) => entry.role === "error"));
   const needsCredentials = progress.checkpoints.account?.errorCode === "managed_credentials_required";
   const terminalAt = progress.firstResponseAt ?? progress.failedAt;
   const [now, setNow] = useState(() => terminalAt ?? Date.now());

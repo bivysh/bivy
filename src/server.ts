@@ -2223,16 +2223,14 @@ function stampSessionEvent(payload: unknown): unknown {
 }
 
 // Collapse the burst of assistant `message_update`s (one per agent stdout line,
-// each carrying the FULL text so far) to a human-smooth 4 fps. A 16 ms window
-// still allowed up to 62 cumulative snapshots/second, making a long answer
-// quadratic and surprisingly expensive over a phone's relay connection. The
-// latest snapshot supersedes every skipped one, and non-update events flush it
-// immediately, so 250 ms changes neither final content nor event ordering.
-// The coalescer's emit stamps the surviving (latest) update, so only ~one seq is
-// spent per window — the ring holds turn-scale events, not every stdout line.
-const SESSION_UPDATE_COALESCE_MS = 250;
+// each carrying the FULL text so far) with leading-edge immediate emit + 50 ms
+// throttle (~20 fps). The first token leaves with 0 ms artificial lag, bursts
+// stay bounded, and non-update events flush immediately so final content and
+// event ordering are preserved.
+const SESSION_UPDATE_COALESCE_MS = 50;
 const sessionEvents = new SessionEventCoalescer({
   coalesceMs: SESSION_UPDATE_COALESCE_MS,
+  leading: true,
   emit: (payload) => broadcastCoalesced(stampSessionEvent(payload)),
 });
 
@@ -3244,15 +3242,31 @@ const RELAY_COMMANDS: CommandEntries<ClientMessage> = {
       relay?.sendEvent({ type: "session.error", sessionId: sid || undefined, error: "Session not found" });
       return;
     }
-    relay?.sendEvent(answering(msg, transcripts.buildHistoryEvent({
+    const earlyCount = typeof early?.count === "number" ? early.count : undefined;
+    const earlyHash = typeof early?.historyHash === "string" ? early.historyHash : undefined;
+    const effectiveCursor = early && early.sessionId === record.id && earlyHash && earlyCount !== undefined
+      ? { have: earlyCount, haveToken: earlyHash }
+      : historyCursorFrom(msg);
+    const post = transcripts.buildHistoryEvent({
       sessionId: record.id,
       workspace: record.workspace,
       source: record.source,
       runtimeId: record.runtimeId,
       isStreaming: sessionBusy(record),
       messages: transcripts.conversationMessages(record),
-      cursor: historyCursorFrom(msg),
-    })));
+      cursor: effectiveCursor,
+    });
+    const earlyUnchanged = Boolean(
+      early &&
+      early.sessionId === record.id &&
+      post.mode === "append" &&
+      Array.isArray(post.messages) &&
+      post.messages.length === 0 &&
+      early.isStreaming === post.isStreaming &&
+      early.runtimeId === post.runtimeId &&
+      early.workspace === post.workspace,
+    );
+    if (!earlyUnchanged) relay?.sendEvent(answering(msg, post));
     // A client opening this session after the TUI was already live (a deep link
     // or reload on another device) missed the original terminal.tui broadcast,
     // so its composer would render unlocked and every send would be refused
@@ -3838,10 +3852,12 @@ const RELAY_COMMANDS: CommandEntries<ClientMessage> = {
       return;
     }
     let record: SessionRecord;
+    let created = false;
     try {
       // Deduped by requestId so a client's post-reconnect retry adopts the
       // session this request already created rather than spawning a duplicate.
       record = await dedupeSessionNew(requestId, async () => {
+        created = true;
         if (repoInput) {
           const parsed = parseRepo(repoInput);
           if (!parsed) throw new Error(`Invalid repository "${repoInput}" — use owner/repo.`);
@@ -3881,6 +3897,8 @@ const RELAY_COMMANDS: CommandEntries<ClientMessage> = {
     // runtime are usable. On ephemeral nodes this records a content-free latency
     // milestone; ordinary personal nodes have no hosted Machine and ignore it.
     void reportEphemeralMilestone("repositoryReadyAt");
+    const hasInlinePrompt = (typeof msg.prompt === "string" && msg.prompt.trim().length > 0)
+      || (Array.isArray(msg.attachments) && msg.attachments.length > 0);
     relay?.sendEvent({
       ...transcripts.buildHistoryEvent({
         sessionId: record.id,
@@ -3891,9 +3909,16 @@ const RELAY_COMMANDS: CommandEntries<ClientMessage> = {
         messages: transcripts.conversationMessages(record),
       }),
       requestId,
+      ...(hasInlinePrompt ? { promptDispatched: true } : {}),
     });
-    if (typeof msg.prompt === "string" && msg.prompt.trim()) {
-      await clientCommands.dispatch("prompt", { kind: "prompt", sessionId: record.id, text: msg.prompt, ...(msg.attachments ? { attachments: msg.attachments } : {}) }, ctx);
+    if (created && hasInlinePrompt) {
+      await clientCommands.dispatch("prompt", {
+        kind: "prompt",
+        sessionId: record.id,
+        text: typeof msg.prompt === "string" ? msg.prompt : "",
+        ...(typeof msg.clientMessageId === "string" ? { clientMessageId: msg.clientMessageId } : {}),
+        ...(msg.attachments ? { attachments: msg.attachments } : {}),
+      }, ctx);
     }
   },
 };

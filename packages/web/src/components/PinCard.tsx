@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Petter André Sjulstad
 import { useEffect, useRef, useState } from "react";
 import type { AppPin, AppPinState } from "@bivy/core";
-import { controller, useAppState } from "../store/useStore.js";
+import { controller, useAppSelector } from "../store/useStore.js";
 import { requestAppsSheet } from "../appsSheetRequest.js";
 import { AppRow, appInitial } from "./AppRow.js";
 import { Spinner } from "./Spinner.js";
@@ -24,7 +24,7 @@ const STATES: Record<AppPinState, { label: string; tone?: BadgeTone; detail: str
  * marked changed, or what it named left the page.
  */
 export function PinCard({ pin }: { pin: AppPin }) {
-  const { connection } = useAppState();
+  const connection = useAppSelector((s) => s.connection);
   const online = connection.status === "online";
   const card = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(false);

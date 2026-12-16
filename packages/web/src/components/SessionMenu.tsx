@@ -4,7 +4,7 @@ import { accountOrigin } from "../packaged-client.js";
 // Copyright (c) 2026 Petter André Sjulstad
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { controller, useAppState } from "../store/useStore.js";
+import { controller, shallowEqual, useAppSelector } from "../store/useStore.js";
 import { ConfirmDialog, RenameDialog } from "./AppDialog.js";
 import { ForkSheet } from "./ForkSheet.js";
 import { sessionReferenceText, writeClipboard } from "../clipboard.js";
@@ -126,7 +126,10 @@ export function SessionMenu({
   const [resumeOpen, setResumeOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [prBusy, setPrBusy] = useState(false);
-  const { presentation: { prResult, error } } = useAppState();
+  const { prResult, error } = useAppSelector(
+    (s) => ({ prResult: s.presentation.prResult, error: s.presentation.error }),
+    shallowEqual,
+  );
   const prBusyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 

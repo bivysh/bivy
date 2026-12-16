@@ -248,6 +248,7 @@ export class AppController {
    *  dedupes by requestId, so the retry adopts the same session rather than
    *  creating a duplicate. See retryPendingSessionNew / maybeFlushPendingPrompt. */
   private transportGeneration = 0;
+  private openSessionSeq = 0;
   private syncingActivationCredentials = false;
   private pendingLaunchRestoration: Promise<void> = Promise.resolve();
   private pendingPrompt: { text: string; requestId: string; clientMessageId: string; attachments?: PromptAttachment[]; frame: Command; provisionalId?: string } | null = null;
@@ -430,7 +431,7 @@ export class AppController {
       isPendingLaunch: (id) => this.isProvisionalSessionId(id),
       openSession: (sessionId, path) => {
         const row = this.store.getState().sessionIndex.sessions.find((session) => session.sessionId === sessionId);
-        this.openSession(sessionId, path ?? row?.path);
+        this.openSession(sessionId, path ?? row?.path, { immediate: true });
       },
       sessionIsSaved: (id) => this.store.getState().sessionIndex.sessions.some((session) => session.sessionId === id && session.status === "saved"),
       appendPendingLaunchFollowup: (id, prompt) => { void this.appendLaunchFollowup(id, prompt); },
@@ -2262,7 +2263,7 @@ export class AppController {
     this.openSession(sessionId, path);
   }
 
-  openSession(sessionId: string, path?: string, opts: { navigate?: boolean } = {}): void {
+  openSession(sessionId: string, path?: string, opts: { navigate?: boolean; immediate?: boolean } = {}): void {
     this.promptTargetSessionId = sessionId;
     if (this.pendingLaunches.has(sessionId)) {
       this.openPendingLaunch(sessionId, opts);
@@ -2273,27 +2274,31 @@ export class AppController {
     // deep link / popstate); navigate() also no-ops on an identical path.
     if (opts.navigate !== false) navigate({ kind: "session", id: sessionId });
     // Paint cached history immediately so switching feels instant; the
-    // session.open/history round-trip then reconciles to the canonical
-    // transcript. Without this the previous session's messages linger (or the
-    // pane blanks) until the network answers.
+    // session.open round-trip then reconciles only the unseen delta.
     this.store.beginOpen(sessionId);
-    this.send({ kind: "session.open", requestId: requestId(), sessionId, path });
     // beginOpen deliberately clears the New-session draft model. Resolve the
     // opened session's actual model in session scope immediately, rather than
     // leaving the draft selection in the shared composer (or waiting for the
     // user to open the model picker to trigger a refresh).
     this.listModels();
-    // Seed from the persistent cache first (paints even before the node answers),
-    // then request history with the cursor so the node sends only the new tail.
-    void this.seedAndRequestHistory(sessionId);
+    const seq = ++this.openSessionSeq;
+    const inMemoryCursor = this.store.getHistoryCursor(sessionId);
+    if (opts.immediate || inMemoryCursor.have !== undefined) {
+      this.send({ kind: "session.open", requestId: requestId(), sessionId, path, ...inMemoryCursor });
+      return;
+    }
+    // Seed from IndexedDB first (typically 1–3 ms) so `session.open` carries
+    // the cache cursor directly and the node sends only the unseen tail instead
+    // of transmitting the full transcript multiple times.
+    void this.seedAndOpenSession(sessionId, path, seq);
   }
 
-  /** Preload the persisted transcript, then request history echoing its cursor. */
-  private async seedAndRequestHistory(sessionId: string): Promise<void> {
+  /** Preload the persisted transcript, then open the session echoing its cursor. */
+  private async seedAndOpenSession(sessionId: string, path: string | undefined, seq: number): Promise<void> {
     try {
       const cached = await this.transcriptCache.get(sessionId);
       // A slow disk read must not clobber a session the user already switched away from.
-      if (cached && this.store.getState().activeSession.activeSessionId === sessionId) {
+      if (cached && seq === this.openSessionSeq && this.store.getState().activeSession.activeSessionId === sessionId) {
         // Restore real attachment bytes before seeding, so the seeded transcript
         // shows them instead of the node's plain-text placeholder.
         this.store.restoreAttachments(cached.attachments);
@@ -2302,7 +2307,9 @@ export class AppController {
     } catch {
       /* cache miss / unavailable — fall through to a full history request */
     }
-    this.requestHistory(sessionId);
+    if (seq !== this.openSessionSeq || this.store.getState().activeSession.activeSessionId !== sessionId) return;
+    const cursor = this.store.getHistoryCursor(sessionId);
+    this.send({ kind: "session.open", requestId: requestId(), sessionId, path, ...cursor });
   }
 
   /**
@@ -3938,7 +3945,7 @@ export class AppController {
     this.send(this.pendingPrompt.frame);
   }
 
-  private maybeFlushPendingPrompt(event: { type?: string; requestId?: string; sessionId?: string }): void {
+  private maybeFlushPendingPrompt(event: { type?: string; requestId?: string; sessionId?: string; promptDispatched?: boolean }): void {
     if (!this.pendingPrompt || this.pendingPrompt.provisionalId || [...this.pendingLaunches.values()].some(task => task.prompt.requestId === this.pendingPrompt?.requestId)) return;
     if (event.type !== "session.history") return;
     // Must be *our* session.new response, not any other session.history event
@@ -3955,7 +3962,9 @@ export class AppController {
     navigate({ kind: "session", id: sessionId }, { replace: true });
     const { text, clientMessageId: cmid, attachments } = this.pendingPrompt;
     this.pendingPrompt = null;
-    this.send({ kind: "prompt", sessionId, text, clientMessageId: cmid, attachments });
+    if (!event.promptDispatched) {
+      this.send({ kind: "prompt", sessionId, text, clientMessageId: cmid, attachments });
+    }
     // Drain any prompts the user sent while this session was still being created.
     // They were queued (not fired as their own session.new) precisely so they'd
     // land in this one session instead of spawning duplicates — send them now,

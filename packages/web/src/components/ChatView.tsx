@@ -825,14 +825,12 @@ export function ChatView({
 
   // Keep the view pinned to the newest line as content grows — streamed tool
   // cards, the working row, an assistant reply landing, an inline approval card.
-  // This runs after every commit but before paint, so growth never flashes a gap
-  // at the bottom or shunts the latest message off-screen. It only follows when
-  // the user is already at the bottom (pinnedRef); scrolling up to read history is
-  // never yanked back down. No dependency array on purpose: it must re-pin on
-  // every render that changed layout, not just when a hand-picked field changes.
+  // This runs after every commit that can change transcript height (not on
+  // unrelated re-renders while scrolled), so growth never flashes a gap at the
+  // bottom or forces synchronous reflows when the user is reading history.
   useLayoutEffect(() => {
     if (pinnedRef.current) pinToBottom();
-  });
+  }, [entries, working, workingLabel, header, footer, start, pinToBottom]);
 
   // Async layout that arrives without a React render — images decoding, code
   // blocks, web fonts settling — changes height after the effect above ran, which
@@ -849,9 +847,9 @@ export function ChatView({
   }, [pinToBottom]);
 
   const plans = useMemo(() => planStates(source), [source]);
-  const visible = start > 0 ? source.slice(start) : source;
-  const items = groupEntries(visible);
-  const blocks = groupTurns(items);
+  const visible = useMemo(() => (start > 0 ? source.slice(start) : source), [source, start]);
+  const items = useMemo(() => groupEntries(visible), [visible]);
+  const blocks = useMemo(() => groupTurns(items), [items]);
   const tail = visible.at(-1);
   // Prose, streaming output, or a tool cluster already communicates progress;
   // reserve the generic dots for the gap before the agent emits anything — or

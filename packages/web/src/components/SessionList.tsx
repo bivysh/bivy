@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LibraryView } from "../router.js";
 import { githubIssueRefFromSource, primaryPr, repoFromSource, type GithubQueueItem, type PrRef, type RunTerminalSummary } from "@bivy/core";
-import { useAppState } from "../store/useStore.js";
+import { shallowEqual, useAppSelector } from "../store/useStore.js";
 import { controller } from "../store/useStore.js";
 import { attentionRank, statusDotState, statusLabel, terminalAttentionRank, terminalRowStatus, type SessionDotState } from "../sessionStatus.js";
 import { Badge } from "./Badge.js";
@@ -167,7 +167,16 @@ const LIBRARY_NAV: { view: LibraryView; label: string; icon: ReactNode }[] = [
 ];
 
 export function SessionList({ searchOpen = false, onSearchOpenChange, onPick, onPickTerminal, runEvidence, sessionSources, onOpenAutomations, automationsActive, onOpenLibrary, libraryActive, onOpenTerminal, terminalDisabled }: { onPick: (sessionId: string, path?: string, nodeId?: string) => void; onPickTerminal: (termId: string, nodeId?: string) => void; runEvidence?: Map<string, GithubQueueItem>; sessionSources?: Map<string, SourceInfo>; onOpenAutomations?: () => void; automationsActive?: boolean; onOpenLibrary?: (view: LibraryView) => void; libraryActive?: LibraryView | null; onOpenTerminal?: () => void; terminalDisabled?: boolean; /** Show the search + filter row (toggled from the sidebar head). */ searchOpen?: boolean; onSearchOpenChange?: (open: boolean) => void }) {
-  const { sessionIndex: { sessions, runTerminals }, activeSession: { activeSessionId }, connection: { nodes, currentNodeId } } = useAppState();
+  const { sessions, runTerminals, activeSessionId, nodes, currentNodeId } = useAppSelector(
+    (s) => ({
+      sessions: s.sessionIndex.sessions,
+      runTerminals: s.sessionIndex.runTerminals,
+      activeSessionId: s.activeSession.activeSessionId,
+      nodes: s.connection.nodes,
+      currentNodeId: s.connection.currentNodeId,
+    }),
+    shallowEqual,
+  );
   const [query, setQuery] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<{ sessionId: string; name: string } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);

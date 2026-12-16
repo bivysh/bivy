@@ -15,6 +15,10 @@
  * tick with zero wire-contract change (clients still receive full-content
  * updates, just fewer of them).
  *
+ * With `leading: true`, the first update in a quiet window emits immediately
+ * (0 ms first-token latency) and starts a `coalesceMs` cooldown window that
+ * emits the latest queued update on expiry, keeping bursts smoothly throttled.
+ *
  * Ordering guarantee: any non-superseding event (tool_call, message_end, …) must
  * not jump ahead of streamed text already queued, so callers `flush()` the
  * pending update before emitting such an event.
@@ -37,6 +41,8 @@ export interface SessionEventCoalescerOptions<H = ReturnType<typeof setTimeout>>
   coalesceMs: number;
   /** Emit a coalesced (droppable, full-content) payload — may apply backpressure. */
   emit: (payload: unknown) => void;
+  /** Emit the first update in a quiet window immediately, then throttle at `coalesceMs`. */
+  leading?: boolean;
   /** Injectable clock; defaults to setTimeout/clearTimeout. */
   timers?: CoalescerTimers<H>;
 }
@@ -45,17 +51,24 @@ export class SessionEventCoalescer<H = ReturnType<typeof setTimeout>> {
   private readonly pending = new Map<string, unknown>();
   private readonly timers = new Map<string, H>();
   private readonly coalesceMs: number;
+  private readonly leading: boolean;
   private readonly emit: (payload: unknown) => void;
   private readonly clock: CoalescerTimers<H>;
 
   constructor(opts: SessionEventCoalescerOptions<H>) {
     this.coalesceMs = opts.coalesceMs;
+    this.leading = opts.leading ?? false;
     this.emit = opts.emit;
     this.clock = opts.timers ?? (defaultTimers as unknown as CoalescerTimers<H>);
   }
 
   /** Queue a self-superseding update for `sessionId`, replacing any pending one. */
   push(sessionId: string, payload: unknown): void {
+    if (this.leading && !this.timers.has(sessionId)) {
+      this.timers.set(sessionId, this.clock.schedule(() => this.onCooldown(sessionId), this.coalesceMs));
+      this.emit(payload);
+      return;
+    }
     this.pending.set(sessionId, payload);
     if (!this.timers.has(sessionId)) {
       this.timers.set(sessionId, this.clock.schedule(() => this.flush(sessionId), this.coalesceMs));
@@ -81,6 +94,16 @@ export class SessionEventCoalescer<H = ReturnType<typeof setTimeout>> {
   /** Number of sessions with a pending update (test/introspection aid). */
   get size(): number {
     return this.pending.size;
+  }
+
+  private onCooldown(sessionId: string): void {
+    this.timers.delete(sessionId);
+    if (this.pending.has(sessionId)) {
+      const payload = this.pending.get(sessionId);
+      this.pending.delete(sessionId);
+      this.timers.set(sessionId, this.clock.schedule(() => this.onCooldown(sessionId), this.coalesceMs));
+      this.emit(payload);
+    }
   }
 
   private cancelTimer(sessionId: string): void {

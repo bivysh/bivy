@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Petter André Sjulstad
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { controller, useAppState } from "../store/useStore.js";
+import { controller, useAppSelector } from "../store/useStore.js";
 import { seedSessionDraft } from "../shareTarget.js";
 import { Panel } from "./Panel.js";
 import { Dictation, dictationEngine, NO_DICTATION } from "./Dictation.js";
@@ -54,7 +54,7 @@ export function PreviewPeek({ url, name, sessionId, appId, viewId, onClose, onOp
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [blocked, setBlocked] = useState(false);
-  const { settings: { sttConfig } } = useAppState();
+  const sttConfig = useAppSelector((s) => s.settings.sttConfig);
   const engine = dictationEngine(sttConfig);
   // `stop` counts releases: bumping it finishes the recording like ✓.
   const [listening, setListening] = useState<{ stop: number } | null>(null);

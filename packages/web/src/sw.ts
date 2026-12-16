@@ -25,6 +25,26 @@ declare const self: ServiceWorkerGlobalScope & typeof globalThis;
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
+// Content-hashed lazy JS/CSS chunks excluded from precache (diagrams, charts,
+// terminal, syntax highlighter, lazy routes) are immutable and cached on first
+// use so mobile installs/updates stay lean without losing offline availability.
+const LAZY_ASSETS_CACHE = "bivy-lazy-assets-v1";
+registerRoute(
+  ({ request, url }) =>
+    request.method === "GET" &&
+    url.origin === self.location.origin &&
+    url.pathname.startsWith("/assets/") &&
+    (url.pathname.endsWith(".js") || url.pathname.endsWith(".css")),
+  async ({ request }) => {
+    const cache = await caches.open(LAZY_ASSETS_CACHE);
+    const hit = await cache.match(request);
+    if (hit) return hit;
+    const res = await fetch(request);
+    if (res.ok) void cache.put(request, res.clone());
+    return res;
+  },
+);
+
 // SPA navigation fallback to the precached index.html, except for routes the
 // control plane owns and must reach the network:
 //  - /api, /ws: API + WebSocket.
