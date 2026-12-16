@@ -221,7 +221,8 @@ import { EventLog, mergeBases } from "./session/event-log.js";
 import { SessionEventSequencer } from "./session/event-sequencer.js";
 import { revertFile } from "./session/revert-file.js";
 import { buildDiagnosticsReport, activationRecord } from "./diagnostics.js";
-import { attachmentsFrom, materializeAttachments, sanitizeAttachmentFilename } from "./session/prompt-attachments.js";
+import { attachmentsFrom, materializeAttachments, sanitizeAttachmentFilename, type DecodedAttachment } from "./session/prompt-attachments.js";
+import { sessionMentionAttachment, sessionMentionIds } from "./session/session-mentions.js";
 import { AttachmentStore, isValidAttachmentHash, type AttachmentRef } from "./session/attachment-store.js";
 import { planAttachment, isAttachPlanError, MAX_AGENT_ATTACHMENT_BYTES } from "./session/attach-to-chat.js";
 import {
@@ -3731,9 +3732,10 @@ const RELAY_COMMANDS: CommandEntries<ClientMessage> = {
     touchSession(record);
     // Now that the session (and its workdir) exists, write file attachments to
     // disk and fold their path notes into the prompt the agent actually sees.
-    const { note: fileNote, refs: fileRefs } = materializeAttachments(harnessDirFor(record), files, attachmentStore);
+    const mentioned = await sessionMentionFiles(record, text);
+    const { note: fileNote, refs: fileRefs } = materializeAttachments(harnessDirFor(record), [...files, ...mentioned.files], attachmentStore);
     const promptText =
-      [text, fileNote].filter(Boolean).join("\n\n") ||
+      [text, fileNote, ...mentioned.notes].filter(Boolean).join("\n\n") ||
       (images.length ? "Please review the attached image(s)." : files.length ? "Please review the attached file(s)." : "");
     // Persist durable attachment refs keyed by the exact text the transcript
     // stores for this user message, so history rehydrates thumbnails by hash.
@@ -6130,18 +6132,42 @@ async function waitForSessionIdle(record: SessionRecord, capMs = 2 * 60 * 60 * 1
   }
 }
 
+/** A session on this node to read from: the live one, or opened from disk
+ *  without making it active. Undefined for an unknown session. */
+async function sessionForReading(sessionId: string): Promise<SessionRecord | undefined> {
+  const live = resolveSession(sessionId);
+  if (live) return live;
+  const summary = (await listAllSessions()).find((s) => s.id === sessionId);
+  if (!summary?.path) return undefined;
+  return createSession(defaultWorkspace, summary.path, { runtimeId: summary.agent, makeActive: false });
+}
+
+/** The conversations a prompt's `@session:<id>` mentions point at, as
+ *  attachments for the agent (see session/session-mentions.ts). A session
+ *  this node can't open becomes a note instead. */
+async function sessionMentionFiles(record: SessionRecord, text: string): Promise<{ files: DecodedAttachment[]; notes: string[] }> {
+  const files: DecodedAttachment[] = [];
+  const notes: string[] = [];
+  for (const id of sessionMentionIds(text, record.id)) {
+    try {
+      const other = await sessionForReading(id);
+      if (!other) { notes.push(`[Mentioned session @session:${id} is not on this machine, so its conversation is not attached.]`); continue; }
+      files.push(sessionMentionAttachment({ id: other.id, title: other.session.getName(), runtimeId: other.runtimeId, model: other.session.getCurrentModel()?.name, messages: transcripts.forkMessages(other) }));
+    } catch (error) {
+      notes.push(`[Mentioned session @session:${id} could not be read: ${error instanceof Error ? error.message : String(error)}]`);
+    }
+  }
+  return { files, notes };
+}
+
 /**
  * A delegated child's result for its parent (docs/agent-delegation.md): the
  * session's final assistant reply, from the node's own transcript. Opened from
  * disk when the session isn't live. Undefined for an unknown session.
  */
 async function delegationAnswer(sessionId: string): Promise<string | undefined> {
-  let record = resolveSession(sessionId);
-  if (!record) {
-    const summary = (await listAllSessions()).find((s) => s.id === sessionId);
-    if (!summary?.path) return undefined;
-    record = await createSession(defaultWorkspace, summary.path, { runtimeId: summary.agent, makeActive: false });
-  }
+  const record = await sessionForReading(sessionId);
+  if (!record) return undefined;
   const messages = transcripts.forkMessages(record);
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = messages[i] as RuntimeMessage & { stopReason?: unknown; errorMessage?: unknown };
@@ -12726,9 +12752,10 @@ async function submitPrompt(body: Record<string, any>, res: express.Response): P
   }
   notePresence(record.id, deviceFrom(body.device), "chat");
   const session = record.session;
-  const { note: fileNote, refs: fileRefs } = materializeAttachments(harnessDirFor(record), files, attachmentStore);
+  const mentioned = await sessionMentionFiles(record, text);
+  const { note: fileNote, refs: fileRefs } = materializeAttachments(harnessDirFor(record), [...files, ...mentioned.files], attachmentStore);
   const promptText =
-    [text, fileNote].filter(Boolean).join("\n\n") ||
+    [text, fileNote, ...mentioned.notes].filter(Boolean).join("\n\n") ||
     (images.length ? "Please review the attached image(s)." : files.length ? "Please review the attached file(s)." : "");
   eventLog.appendAttachments(record.id, promptText, fileRefs);
   const agentPrompt = promptForAgent(record, promptText);

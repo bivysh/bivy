@@ -24,6 +24,7 @@ import { decorateFilePaths, fileRefFromEvent, type FileRef } from "../filePaths.
 import { renderMermaidDiagrams } from "../mermaid.js";
 import { writeClipboard } from "../clipboard.js";
 import { quoteForReply, selectedTextWithin } from "../quote.js";
+import { withSessionTitles } from "../fileMention.js";
 import { getSpeechPreferences, markdownToSpeech, readAloudSupported, speechSynthesisSupported, speechToneInstructions } from "../speech.js";
 import { controller } from "../store/useStore.js";
 import { captureChatScroll, previousPromptTop, restoredChatScrollTop, type ChatScrollMemory } from "../chatScroll.js";
@@ -457,7 +458,9 @@ const EntryView = memo(function EntryView({
     const sent = hasAttachments ? stripAttachmentPlaceholders(entry.text) : entry.text;
     // A machine skill picked from the `/` menu reaches the agent as a longer
     // "use this skill" prompt; show it as the line the user typed.
-    const text = skillInvocationOf(sent) ?? sent;
+    // `@session:<id>` reads as the session's title (a lookup, not a subscription:
+    // a later rename shows on the next render).
+    const text = withSessionTitles(skillInvocationOf(sent) ?? sent, controller.store.getState().sessionIndex.sessions);
     return (
       <div className="msg user" id={hasAttachments ? `msg-${entry.id}` : undefined} onClick={entry.sentAt ? toggleSentTime : undefined}>
         {hasAttachments && <MessageAttachments attachments={entry.attachments!} />}

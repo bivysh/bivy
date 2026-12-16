@@ -33,3 +33,36 @@ export function insertFileMention(text: string, mention: FileMention, entry: { p
   const rest = entry.type === "file" ? after.replace(/^ /, "") : after;
   return { text: text.slice(0, mention.start) + inserted + rest, caret: mention.start + inserted.length };
 }
+
+/** A session the @ picker can offer: another chat on the same machine. */
+export interface SessionMentionCandidate { sessionId: string; name: string; nodeId?: string; agentName?: string; updatedAt?: number; guestMode?: string; pendingLaunch?: boolean }
+
+/** Other sessions on `nodeId` whose title matches the query, newest first.
+ *  Only same-machine sessions: the node attaches the conversation from its own
+ *  disk. Guest sessions and launches still provisioning aren't offered. */
+export function sessionMentionMatches<T extends SessionMentionCandidate>(sessions: readonly T[], query: string, here: { sessionId: string; nodeId?: string }, limit = 4): T[] {
+  const q = query.replace(/^session:/, "").toLowerCase();
+  return sessions
+    .filter((s) => s.sessionId !== here.sessionId && !s.guestMode && !s.pendingLaunch && (s.nodeId ?? "") === (here.nodeId ?? ""))
+    .filter((s) => !q || s.name.toLowerCase().includes(q) || s.sessionId.toLowerCase().startsWith(q))
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    .slice(0, limit);
+}
+
+/** Replace the mention with `@session:<id> `, which the node turns into the
+ *  session's conversation as an attachment. */
+export function insertSessionMention(text: string, mention: FileMention, sessionId: string): { text: string; caret: number } {
+  const inserted = `@session:${sessionId} `;
+  const rest = text.slice(mention.end).replace(/^ /, "");
+  return { text: text.slice(0, mention.start) + inserted + rest, caret: mention.start + inserted.length };
+}
+
+/** A sent message with each `@session:<id>` shown as `@<title>` when the
+ *  session is known here. The agent still gets the id. */
+export function withSessionTitles(text: string, sessions: readonly { sessionId: string; name: string }[]): string {
+  if (!text.includes("@session:")) return text;
+  return text.replace(/(^|\s)@session:([\w.-]*\w)/g, (whole, lead: string, id: string) => {
+    const name = sessions.find((s) => s.sessionId === id)?.name;
+    return name ? `${lead}@${name}` : whole;
+  });
+}

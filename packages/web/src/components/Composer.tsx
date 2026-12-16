@@ -22,8 +22,8 @@ import { clearComposerDraft, composerDraftKey, holdComposerAttachments, restoreC
 import { setComposerLifecycle } from "../pwaLifecycle.js";
 import { isImeKey } from "../ime.js";
 import { longPasteName } from "../longPaste.js";
-import { fileMentionAt, insertFileMention } from "../fileMention.js";
-import { useFileSearch, type FileSearchEntry } from "../useFileSearch.js";
+import { fileMentionAt, insertFileMention, insertSessionMention, sessionMentionMatches } from "../fileMention.js";
+import { useFileSearch } from "../useFileSearch.js";
 import { sentPrompts, stepPromptHistory, type HistoryPosition } from "../promptHistory.js";
 
 /** "model-to-send": Send was pressed before a model was chosen. */
@@ -476,6 +476,9 @@ export function Composer({
   const mention = !disabled && !menuDismissed && mentionSessionId && slashMenu.length === 0 && !inSlashWord ? fileMentionAt(text, caret) : null;
   const fileSearch = useFileSearch(mentionSessionId, mention ? mention.query : null);
   const fileMatches = mention && (fileSearch.status === "done" || fileSearch.status === "loading") ? fileSearch.entries : [];
+  // Other sessions on this machine, by title: the agent gets their conversation.
+  const sessionMatches = mention && mentionSessionId ? sessionMentionMatches(state.sessionIndex.sessions, mention.query, { sessionId: mentionSessionId, nodeId: activeSessionEntry?.nodeId }) : [];
+  const mentionCount = sessionMatches.length + fileMatches.length;
 
   function autosize() {
     const ta = taRef.current;
@@ -602,9 +605,12 @@ export function Composer({
     });
   }
 
-  function chooseFile(entry: FileSearchEntry) {
+  function chooseMention(index: number) {
     if (!mention) return;
-    const next = insertFileMention(text, mention, entry);
+    const session = sessionMatches[index];
+    const entry = fileMatches[index - sessionMatches.length];
+    const next = session ? insertSessionMention(text, mention, session.sessionId) : entry ? insertFileMention(text, mention, entry) : null;
+    if (!next) return;
     setText(next.text);
     setCaret(next.caret);
     setMenuIndex(0);
@@ -808,19 +814,33 @@ export function Composer({
               })}
             </div>
           )}
-          {fileMatches.length > 0 && (
-            <div className="menu slash-menu" role="listbox" aria-label="Files">
-              {fileMatches.map((entry, i) => {
-                const activeIndex = Math.min(menuIndex, fileMatches.length - 1);
+          {mentionCount > 0 && (
+            <div className="menu slash-menu" role="listbox" aria-label="Mention a session or file">
+              {sessionMatches.map((session, i) => (
+                <button
+                  type="button"
+                  key={`session:${session.sessionId}`}
+                  className={`menu-item slash-item file-mention-item${i === Math.min(menuIndex, mentionCount - 1) ? " active" : ""}`}
+                  role="option"
+                  aria-selected={i === Math.min(menuIndex, mentionCount - 1)}
+                  onMouseDown={(e) => { e.preventDefault(); chooseMention(i); }}
+                >
+                  <span className="slash-name">{session.name || "Untitled session"}</span>
+                  <span className="slash-desc">Session{session.agentName ? ` · ${session.agentName}` : ""}</span>
+                </button>
+              ))}
+              {fileMatches.map((entry, j) => {
+                const i = sessionMatches.length + j;
+                const active = i === Math.min(menuIndex, mentionCount - 1);
                 const slash = entry.path.lastIndexOf("/");
                 return (
                   <button
                     type="button"
                     key={entry.path}
-                    className={`menu-item slash-item file-mention-item${i === activeIndex ? " active" : ""}`}
+                    className={`menu-item slash-item file-mention-item${active ? " active" : ""}`}
                     role="option"
-                    aria-selected={i === activeIndex}
-                    onMouseDown={(e) => { e.preventDefault(); chooseFile(entry); }}
+                    aria-selected={active}
+                    onMouseDown={(e) => { e.preventDefault(); chooseMention(i); }}
                   >
                     <span className="slash-name">{entry.path.slice(slash + 1)}{entry.type === "dir" ? "/" : ""}</span>
                     {slash > 0 && <span className="slash-desc">{entry.path.slice(0, slash)}</span>}
@@ -829,9 +849,9 @@ export function Composer({
               })}
             </div>
           )}
-          {mention && fileMatches.length === 0 && fileSearch.status !== "idle" && (
+          {mention && mentionCount === 0 && fileSearch.status !== "idle" && (
             <div className="menu slash-menu slash-empty" role="status">
-              {fileSearch.status === "error" ? fileSearch.error : fileSearch.status === "loading" ? "Finding files…" : "No matching files."}
+              {fileSearch.status === "error" ? fileSearch.error : fileSearch.status === "loading" ? "Finding files…" : "No matching sessions or files."}
             </div>
           )}
           {slashEmpty && (
@@ -935,13 +955,12 @@ export function Composer({
                   return;
                 }
               }
-              if (fileMatches.length > 0) {
-                if (e.key === "ArrowDown") { e.preventDefault(); setMenuIndex((i) => Math.min(i + 1, fileMatches.length - 1)); return; }
+              if (mentionCount > 0) {
+                if (e.key === "ArrowDown") { e.preventDefault(); setMenuIndex((i) => Math.min(i + 1, mentionCount - 1)); return; }
                 if (e.key === "ArrowUp") { e.preventDefault(); setMenuIndex((i) => Math.max(i - 1, 0)); return; }
                 if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
                   e.preventDefault();
-                  const entry = fileMatches[Math.min(menuIndex, fileMatches.length - 1)];
-                  if (entry) chooseFile(entry);
+                  chooseMention(Math.min(menuIndex, mentionCount - 1));
                   return;
                 }
               }
