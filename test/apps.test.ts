@@ -355,8 +355,13 @@ test("preview grants and browser sessions expire; unavailable services return an
     now += 60_001;
     assert.equal((await request(port, url.host, "/__bivy/redeem", { method: "POST", headers: { origin: url.origin }, body: url.hash.slice(1) })).status, 401);
     const { cookie } = await grant(gateway, port, id);
-    now += 3_600_001;
+    // Use keeps the session alive past the idle hour, up to a day; an idle hour ends it.
+    for (let step = 0; step < 28; step++) { now += 3_000_000; assert.equal((await request(port, url.host, "/", { headers: { cookie } })).status, 200); }
+    now += 3_000_000;
     assert.equal((await request(port, url.host, "/", { headers: { cookie } })).status, 401);
+    const idle = await grant(gateway, port, id);
+    now += 3_600_001;
+    assert.equal((await request(port, url.host, "/", { headers: { cookie: idle.cookie } })).status, 401);
     // Acquire an ephemeral port and close it: no dependency on a fixed dev port.
     const unused = http.createServer(); const deadPort = await listen(unused); await new Promise<void>((resolve) => unused.close(() => resolve()));
     const service = registry.publish("s", dir, { ...staticManifest, views: [{ kind: "web", name: "Stopped", source: { kind: "service", port: deadPort } }] });
@@ -574,7 +579,7 @@ test("copied links open reviewer controls, are reusable until revoked and lapse 
     const redeem = () => request(port, url.host, "/__bivy/redeem", { method: "POST", headers: { origin: url.origin }, body: url.hash.slice(1) });
     const first = await redeem(); const second = await redeem();
     assert.equal(first.status, 204); assert.equal(second.status, 204);
-    assert.match(first.headers["set-cookie"]![0], /Max-Age=3600/);
+    assert.match(first.headers["set-cookie"]![0], /Max-Age=864\d\d/);
     const cookie = second.headers["set-cookie"]![0].split(";")[0];
     assert.equal((await request(port, url.host, "/", { headers: { cookie } })).body, "<h1>Preview</h1>");
     // Near the cap, the browser session ends with the link rather than an hour later.

@@ -128,12 +128,21 @@ const poll=async()=>{try{const r=await fetch(location.href,{method:'HEAD',cache:
 export const SHARE_TTL = 24 * HOUR;
 /** The longest a copied link may be asked to last. */
 export const SHARE_TTL_MAX = 7 * 24 * HOUR;
-/** One browser's access to one view. `reviewer`: it came from a copied
+/** A browser session lapses after this long without a request or an open
+ * connection; any use pushes it out again, up to its hard end. */
+const SESSION_IDLE = HOUR;
+/** The hard end of the owner's own browser session (their link is one-use). */
+const OWNER_SESSION_MAX = 24 * HOUR;
+function touch(session: { expires: number; until: number }): void {
+  if (session.expires > Date.now()) session.expires = Math.min(Date.now() + SESSION_IDLE, session.until);
+}
+/** One browser's access to one view. `expires` slides with use up to
+ *  `until`, which never outlives the link that created it. `reviewer`: it came from a copied
  *  (shared) link; `viewOnly`: that link came without the reviewer tools;
  *  `embedded`: it runs framed inside a Bivy client (a third-party frame);
  *  `scenario`: the scenario this browser is in, whose network rules apply to
  *  its requests only. */
-type PreviewSession = { appId: string; expires: number; reviewer?: boolean; viewOnly?: boolean; embedded?: boolean; scenario?: ScenarioPlan };
+type PreviewSession = { appId: string; expires: number; until: number; reviewer?: boolean; viewOnly?: boolean; embedded?: boolean; scenario?: ScenarioPlan };
 /** `viewOnly`: a copied link without the reviewer tools. */
 type Grant = { appId: string; expires: number; returnTo?: string; reusable?: boolean; viewOnly?: boolean };
 /** Bivy's packaged apps load the client from their own scheme, so a preview
@@ -311,17 +320,21 @@ export class AppGateway {
     this.sweep();
     const token = (req.headers.cookie ?? "").split(";").map((part) => part.trim()).find((part) => part.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
     const session = token ? this.sessions.get(token) : undefined;
-    return session?.appId === id ? session : undefined;
+    if (session?.appId !== id) return undefined;
+    touch(session);
+    return session;
   }
-  private track(id: string, socket: Duplex, session: { expires: number; reviewer?: boolean }): void {
-    const expires = session.expires;
+  private track(id: string, socket: Duplex, session: PreviewSession): void {
     let sockets = this.sockets.get(id);
     if (!sockets) { sockets = new Set(); this.sockets.set(id, sockets); }
     if (session.reviewer) this.shared.add(socket);
     if (sockets.has(socket)) return;
     sockets.add(socket);
-    const timer = setTimeout(() => socket.destroy(), Math.max(1, expires - Date.now()));
-    timer.unref();
+    // An open connection is use too: it keeps the session alive until its
+    // hard end, and is closed there (or by revoke).
+    let timer: NodeJS.Timeout;
+    const arm = () => { timer = setTimeout(() => { touch(session); if (session.expires > Date.now() && session.until > Date.now()) arm(); else socket.destroy(); }, Math.max(1, Math.min(session.expires, session.until) - Date.now())); timer.unref(); };
+    arm();
     socket.once("close", () => { clearTimeout(timer); sockets.delete(socket); if (!sockets.size) this.sockets.delete(id); });
   }
   private async handleShell(req: IncomingMessage, res: ServerResponse, id: string): Promise<void> {
@@ -385,13 +398,14 @@ fetch('${REDEEM_PATH}',{method:'POST',headers:{'Content-Type':'text/plain'},body
       if (!grant || grant.appId !== id || this.sessions.size >= 500) { res.writeHead(401); res.end(); return; }
       if (!grant.reusable) this.tickets.delete(ticket);
       // A browser session never outlives the link that created it.
-      const expires = Math.min(Date.now() + HOUR, grant.expires);
+      const until = grant.reusable ? grant.expires : Date.now() + OWNER_SESSION_MAX;
+      const expires = Math.min(Date.now() + SESSION_IDLE, until);
       const token = randomBytes(32).toString("hex");
-      this.sessions.set(token, { appId: id, expires, reviewer: grant.reusable === true, ...(grant.viewOnly ? { viewOnly: true } : {}), ...(embedded ? { embedded } : {}) });
+      this.sessions.set(token, { appId: id, expires, until, reviewer: grant.reusable === true, ...(grant.viewOnly ? { viewOnly: true } : {}), ...(embedded ? { embedded } : {}) });
       // Framed inside Bivy, the cookie is third-party: it must be SameSite=None,
       // and Partitioned keys it to Bivy's top-level site so no other site can use it.
       const scope = embedded ? "SameSite=None; Partitioned" : "SameSite=Lax";
-      res.setHeader("Set-Cookie", `${COOKIE}=${token}; Secure; HttpOnly; ${scope}; Path=/; Max-Age=${Math.max(1, Math.floor((expires - Date.now()) / 1000))}`);
+      res.setHeader("Set-Cookie", `${COOKIE}=${token}; Secure; HttpOnly; ${scope}; Path=/; Max-Age=${Math.max(1, Math.floor((until - Date.now()) / 1000))}`);
       res.writeHead(204); res.end(); return;
     }
     const session = this.session(req, id);
