@@ -87,6 +87,7 @@ const RETIRED_CLASSES = [
   "focus-view-btn", "focus-view-label", // Focus view removed: a turn's work folds into one line (TurnWork)
   "import-session-hint", // → .picker-empty
   "changes-mode", // → canonical .segmented / .seg-btn
+  "vault-methods", // → canonical .segmented / .seg-btn (.vault-method-tabs)
 ];
 const retiredClassRe = new RegExp(`(?:\\.|className[^\\n]*[\\"'\\x60 {])(${RETIRED_CLASSES.join("|")})(?=[\\s.\\"'\\x60}:])`, "g");
 // Retired selector shapes that are not a single class name.

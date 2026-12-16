@@ -2,20 +2,24 @@
 // Copyright (c) 2026 Petter André Sjulstad
 import { useId, useState } from "react";
 import type { AppState } from "@bivy/core";
-import { controller } from "../store/useStore.js";
+import { controller, useAppSelector } from "../store/useStore.js";
 import { isPackagedClient, openPackagedExternal } from "../packaged-client.js";
+import { writeClipboard } from "../clipboard.js";
 import { AI_ACCOUNTS, signInSync } from "../onboarding.js";
+import { Spinner } from "./Spinner.js";
 
 /**
  * The device-code / callback-url step of an in-flight OAuth login
- * (`state.presentation.oauth`). Shared by the Settings "Keys & OAuth" panel and the model
+ * (`state.presentation.oauth`). Shared by the Settings "Providers & credentials" panel and the model
  * picker's inline connect flow — both just need to show whichever "waiting
  * for the node" or "paste this code back" step the current provider's login
- * is on, driven purely by `controller.store`'s live `oauth` state.
+ * is on, driven reactively by `controller.store`'s live `oauth` state.
  */
-export function OauthStep() {
-  const oauth = controller.store.getState().presentation.oauth;
+export function OauthStep({ onCancel }: { onCancel?: () => void } = {}) {
+  const oauth = useAppSelector((s) => s.presentation.oauth);
+  const currentNodeId = useAppSelector((s) => s.connection.currentNodeId);
   const [code, setCode] = useState("");
+  const [copiedCode, setCopiedCode] = useState(false);
   const [deviceFallback, setDeviceFallback] = useState(false);
   const [openingOnNode, setOpeningOnNode] = useState(false);
   const [openedOnNode, setOpenedOnNode] = useState(false);
@@ -25,6 +29,20 @@ export function OauthStep() {
   const deviceCode = Boolean(oauth.deviceCode);
   const canOpenOnNode = !deviceCode && oauth.canOpenOnNode === true;
   const machine = oauth.nodeName || "your machine";
+
+  const cancel = () => {
+    controller.store.clearOauth();
+    onCancel?.();
+  };
+
+  const copyDeviceCode = async () => {
+    const userCode = oauth.deviceCode?.userCode;
+    if (!userCode) return;
+    if (await writeClipboard(userCode)) {
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    }
+  };
 
   const openOnNode = async () => {
     setOpeningOnNode(true);
@@ -66,40 +84,61 @@ export function OauthStep() {
   // A failed or expired login is over: its code and link are dead, so offer a
   // fresh start instead (the picker otherwise keeps showing this stale step).
   if (oauth.error) {
-    const restart = () => controller.startOauth(String(oauth.provider ?? ""), undefined, signInSync(controller.store.getState().connection.currentNodeId));
+    const restart = () => controller.startOauth(String(oauth.provider ?? ""), undefined, signInSync(currentNodeId));
     return (
-      <div className="settings-form">
+      <div className="settings-form vault-oauth-step">
         <div className="banner inline" data-tone="danger" role="alert">{oauth.error}</div>
-        <button type="button" className="btn primary block" onClick={restart}>Start sign-in again</button>
+        <div className="row-actions">
+          <button type="button" className="btn primary" onClick={restart}>Try sign-in again</button>
+          <button type="button" className="btn ghost" onClick={cancel}>Cancel</button>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="settings-form">
+    <div className="settings-form vault-oauth-step">
       {openError && <div className="banner inline" data-tone="danger" role="alert">{openError}</div>}
 
-      {deviceCode && url && <a className="btn primary block" href={url} target="_blank" rel="noopener">Continue on this device</a>}
-      {oauth.deviceCode?.userCode && <p className="muted">Code: <strong>{oauth.deviceCode.userCode}</strong></p>}
+      {oauth.deviceCode?.userCode && (
+        <div className="vault-device-code">
+          <div>
+            <span className="muted small">One-time verification code</span>
+            <strong>{oauth.deviceCode.userCode}</strong>
+          </div>
+          <button type="button" className="btn sm" onClick={() => void copyDeviceCode()}>
+            {copiedCode ? "Copied" : "Copy code"}
+          </button>
+        </div>
+      )}
+      {deviceCode && url && <a className="btn primary block" href={url} target="_blank" rel="noopener">Open verification page ↗</a>}
 
       {canOpenOnNode && !deviceFallback && <>
-        <button className="btn primary block" disabled={openingOnNode || openedOnNode} onClick={() => void openOnNode()}>
+        <button type="button" className="btn primary block" disabled={openingOnNode || openedOnNode} onClick={() => void openOnNode()}>
           {openingOnNode ? "Opening…" : openedOnNode ? `Opened on ${machine}` : `Open sign-in on ${machine}`}
         </button>
-        <p className="muted">The provider will return directly to Bivy on that machine. This page updates automatically.</p>
-        {!openedOnNode && <button className="btn link" onClick={useThisDevice}>Use this device instead</button>}
+        <p className="muted small">Approve in your browser on {machine}. This screen updates automatically once complete.</p>
+        {!openedOnNode && <button type="button" className="btn link" onClick={useThisDevice}>Sign in from this device instead</button>}
       </>}
 
       {!deviceCode && (!canOpenOnNode || deviceFallback) && <>
-        {!deviceFallback && url && <a className="btn primary block" href={url} target="_blank" rel="noopener">Continue on this device</a>}
-        <p className="muted">After approval, the provider may show a code or stop on a redirect page. Copy the code or full URL, return here, then paste it.</p>
-        {typeof navigator !== "undefined" && navigator.clipboard && <button className="btn" onClick={() => void pasteClipboard()}>Paste redirect from clipboard</button>}
+        {!deviceFallback && url && <a className="btn primary block" href={url} target="_blank" rel="noopener">Continue sign-in in browser ↗</a>}
+        <p className="muted small">After approving, copy the authorization code or full redirect URL and paste it below.</p>
         <label className="field-label" htmlFor="oauth-redirect-code">Redirect URL or authorization code</label>
-        <input id="oauth-redirect-code" className="picker-search" value={code} onChange={(e) => setCode(e.target.value)} />
-        <button className="btn primary" disabled={!code.trim()} onClick={() => controller.submitOauthCode(oauth.id, code.trim())}>Submit</button>
+        <input id="oauth-redirect-code" className="picker-search" placeholder="Paste redirect URL or code…" value={code} onChange={(e) => setCode(e.target.value)} />
+        <div className="row-actions">
+          <button type="button" className="btn primary" disabled={!code.trim()} onClick={() => controller.submitOauthCode(oauth.id, code.trim())}>Complete sign-in</button>
+          {typeof navigator !== "undefined" && navigator.clipboard && <button type="button" className="btn" onClick={() => void pasteClipboard()}>Paste from clipboard</button>}
+        </div>
       </>}
 
-      {!oauth.error && <p className="muted" role="status">{oauth.status || "Waiting for sign-in…"}</p>}
+      <div className="vault-oauth-footer">
+        <span className="vault-oauth-status muted small" role="status">
+          <Spinner size="xs" />
+          <span>{oauth.status || "Waiting for sign-in…"}</span>
+        </span>
+        <button type="button" className="btn ghost sm" onClick={cancel}>Cancel</button>
+      </div>
     </div>
   );
 }
