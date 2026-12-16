@@ -1834,6 +1834,11 @@ export class SessionStore {
     this.set({ nodeUpdating: value, nodeUpdateAcknowledged: false });
   }
 
+  /** Clear any in-flight OAuth sign-in step from the presentation state. */
+  clearOauth(): void {
+    this.set({ oauth: null });
+  }
+
   /** Set (or clear, with null) the first-run "sign in to your model" prompt for a
    *  freshly-launched ephemeral runner. See `AppState.needsModelAuth`. */
   setNeedsModelAuth(v: { nodeId: string; provider: string; reason?: string } | null): void {
