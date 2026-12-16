@@ -21,16 +21,23 @@ export function openOAuthLoginOnNode(
 ): OAuthNodeOpenResult {
   if (!login?.authUrl || login.status !== "waiting") return { opened: false, error: "Login is no longer waiting for authorization." };
   const provider = getModelOAuthProvider(login.provider);
-  if (!provider?.authorizeUrl) return { opened: false, error: "Provider does not use a browser authorization page." };
+  const allowed = [provider?.authorizeUrl, ...(provider?.alternateAuthorizeUrls ?? [])].filter((u): u is string => Boolean(u));
+  if (allowed.length === 0) return { opened: false, error: "Provider does not use a browser authorization page." };
   let actual: URL;
-  let expected: URL;
   try {
     actual = new URL(login.authUrl);
-    expected = new URL(provider.authorizeUrl);
   } catch {
     return { opened: false, error: "Authorization URL is invalid." };
   }
-  if (actual.protocol !== "https:" || actual.origin !== expected.origin || actual.pathname !== expected.pathname) {
+  const matches = allowed.some((candidate) => {
+    try {
+      const expected = new URL(candidate);
+      return actual.protocol === "https:" && actual.origin === expected.origin && actual.pathname === expected.pathname;
+    } catch {
+      return false;
+    }
+  });
+  if (!matches) {
     return { opened: false, error: "Authorization URL did not match the provider." };
   }
   return opener(actual.toString())

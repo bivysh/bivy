@@ -55,7 +55,7 @@ export interface AiAccount {
 export const AI_ACCOUNTS: readonly AiAccount[] = [
   { provider: "anthropic", name: "Claude", plan: "Pro or Max plan" },
   { provider: "openai-codex", name: "ChatGPT", plan: "Plus or Pro plan" },
-  { provider: "google-ai-ultra", name: "Google", plan: "AI Ultra plan" },
+  { provider: "google-ai-ultra", name: "Google", plan: "AI Pro or Ultra plan" },
 ];
 
 const usesProvider = (runtime: RuntimeInfo, provider: string) => {

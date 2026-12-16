@@ -16,7 +16,8 @@ import { randomBytes, webcrypto } from "node:crypto";
 import { createPkce } from "../../integrations/oauth.js";
 import { createCredentialVault, type OAuthCredential } from "../credential-store.js";
 import { DEFAULT_LABEL, type SyncPolicy } from "../../credentials/records.js";
-import { getModelOAuthProvider, resolveOAuthClient, type ModelOAuthProvider } from "./model-oauth-providers.js";
+import { getModelOAuthProvider, isOAuthClientConfigured, resolveOAuthClient, type ModelOAuthProvider } from "./model-oauth-providers.js";
+import { loginAntigravityCli } from "../antigravity-auth.js";
 import { oauthRefreshAllowed, refreshCoordinator, type RefreshTurn } from "./refresh-policy.js";
 
 // --- Bivy-owned login interaction (same shape Pi used, now ours) -------------
@@ -757,6 +758,13 @@ export { isNativeOAuthProvider, nativeOAuthProviderIds } from "./model-oauth-pro
 export async function loginModelOAuth(credsDir: string, providerId: string, interaction: AuthInteraction, label: string = DEFAULT_LABEL, sync?: SyncPolicy): Promise<void> {
   const provider = getModelOAuthProvider(providerId);
   if (!provider) throw new Error(`Provider "${providerId}" does not support subscription login`);
+  if (provider.flow === "google_dpop_auth_code" && !isOAuthClientConfigured(provider.id)) {
+    // When no deployment Google Desktop OAuth client is configured, drive the
+    // Antigravity CLI (`agy login --no-browser`) through the same browser +
+    // paste-back UI so Google AI Pro/Ultra/Workspace sign-in works from the app.
+    await loginAntigravityCli(interaction);
+    return;
+  }
   const tokens =
     provider.flow === "device_code" ? await loginDeviceCode(provider, interaction)
     : provider.flow === "openai_codex_device_code" ? await loginOpenAICodexDeviceCode(provider, interaction)

@@ -35,6 +35,9 @@ export interface ModelOAuthProvider {
   tokenUrl: string;
   /** Authorize endpoint (auth_code flow). */
   authorizeUrl?: string;
+  /** Additional trusted authorize endpoints (e.g. CLI login flows using Google's
+   *  `/o/oauth2/auth` endpoint alongside `/o/oauth2/v2/auth`). */
+  alternateAuthorizeUrls?: readonly string[];
   /** Local callback listener (auth_code flow). `port: 0` binds an ephemeral loopback
    *  port. `redirectHost` is what goes into the redirect_uri sent to the provider. */
   callback?: { port: number; path: string; redirectHost: string };
@@ -110,10 +113,11 @@ export const MODEL_OAUTH_PROVIDERS: Record<string, ModelOAuthProvider> = {
   },
   "google-ai-ultra": {
     id: "google-ai-ultra",
-    displayName: "Google (AI Ultra plan)",
+    displayName: "Google (AI Pro / Ultra)",
     // Google approves each app's Desktop OAuth client separately for the Google
     // AI Ultra third-party coding agent quota (RFC 8252 + RFC 9449 DPoP), so
     // deployments supply their registered client credentials via env vars.
+    // When unset, Bivy falls back to driving `agy login --no-browser` directly.
     clientId: "",
     clientEnv: {
       id: "BIVY_GOOGLE_AI_ULTRA_CLIENT_ID",
@@ -124,6 +128,7 @@ export const MODEL_OAUTH_PROVIDERS: Record<string, ModelOAuthProvider> = {
     flow: "google_dpop_auth_code",
     tokenEncoding: "form",
     authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+    alternateAuthorizeUrls: ["https://accounts.google.com/o/oauth2/auth"],
     tokenUrl: "https://oauth2.googleapis.com/token",
     callback: { port: 0, path: "/oauth2callback", redirectHost: "127.0.0.1" },
     signInNotice: {
