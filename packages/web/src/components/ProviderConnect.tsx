@@ -127,7 +127,7 @@ export function OauthStep({ onCancel }: { onCancel?: () => void } = {}) {
         <label className="field-label" htmlFor="oauth-redirect-code">Redirect URL or authorization code</label>
         <input id="oauth-redirect-code" className="picker-search" placeholder="Paste redirect URL or code…" value={code} onChange={(e) => setCode(e.target.value)} />
         <div className="row-actions">
-          <button type="button" className="btn primary" disabled={!code.trim()} onClick={() => controller.submitOauthCode(oauth.id, code.trim())}>Complete sign-in</button>
+          <button type="button" className="btn primary" disabled={!code.trim()} onClick={() => controller.submitOauthCode(oauth.id, code.trim())}>Submit</button>
           {typeof navigator !== "undefined" && navigator.clipboard && <button type="button" className="btn" onClick={() => void pasteClipboard()}>Paste from clipboard</button>}
         </div>
       </>}
