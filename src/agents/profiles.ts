@@ -27,6 +27,7 @@ export type AgentProfileId =
   | "aider"
   | "hermes"
   | "goose"
+  | "antigravity"
   | "gemini"
   | "qwen"
   | "cline"
@@ -348,6 +349,58 @@ export const AGENT_PROFILES: Record<AgentProfileId, AgentProfile> = {
       shell: 'mkdir -p "{bin}" && curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | CONFIGURE=false GOOSE_BIN_DIR="{bin}" bash',
     },
   },
+  antigravity: {
+    displayName: "Antigravity",
+    command: "agy",
+    packageName: "antigravity (curl -fsSL https://antigravity.google/cli/install.sh | bash)",
+    supportTier: "supported",
+    authOwner: "mixed",
+    blurb: "Google's Antigravity coding agent (agy CLI) — Google AI Pro/Ultra, Workspace, or Gemini API key.",
+    // `agy --model <slug> … -p "<prompt>"` — leading options stay before the
+    // trailing `-p` (insertAt: 0). Supports Gemini 4 Neon, Carbon, Hydrogen,
+    // and Orchestrator. Override with BIVY_ANTIGRAVITY_MODELS.
+    model: {
+      flag: "--model",
+      models: [
+        { id: "gemini-4-neon", name: "Gemini 4 Neon", provider: "google-ai-ultra" },
+        { id: "gemini-4-carbon", name: "Gemini 4 Carbon", provider: "google-ai-ultra" },
+        { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", provider: "google-ai-ultra" },
+        { id: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)", provider: "google-ai-ultra" },
+        { id: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)", provider: "google-ai-ultra" },
+      ],
+    },
+    // `--effort <low|medium|high|xhigh>` controls Gemini 4 reasoning effort.
+    thinking: { levels: ["low", "medium", "high", "xhigh"], default: "medium", template: ["--effort", "{level}"], insertAt: 0 },
+    args: ["-p"],
+    // `agy --output-format stream-json -p "<prompt>"` emits NDJSON
+    // init / step_update / result frames (https://antigravity.google/docs/cli/headless).
+    jsonArgs: ["--output-format", "stream-json", "-p"],
+    parserId: "antigravity-stream-json",
+    // Antigravity maps Bivy's sandbox tiers to execution modes & OS sandbox;
+    // insertAt: -1 keeps `-p` last so the prompt lands as its value.
+    nativeSandbox: {
+      insertAt: -1,
+      argsByTier: {
+        "read-only": ["--mode", "plan"],
+        "workspace-write": ["--mode", "accept-edits", "--sandbox"],
+        "danger-full-access": ["--dangerously-skip-permissions"],
+      },
+    },
+    // `agy --output-format stream-json <sandbox> --conversation <id> -p "<prompt>"`
+    // continues a conversation using the `conversation_id` learned from init/result.
+    resume: { template: ["--output-format", "stream-json", "{sandbox}", "--conversation", "{id}", "-p"] },
+    // `agy acp` starts Antigravity's native Agent Client Protocol server
+    // (https://antigravity.google/docs/cli/acp). Opt in with
+    // BIVY_ANTIGRAVITY_ACP=1 or BIVY_PREFER_ACP=1 until release-certified.
+    acp: { args: ["acp"], helpToken: "acp" },
+    tui: { resume: ["--conversation", "{id}"] },
+    promptMode: "argv",
+    install: {
+      kind: "curl",
+      display: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+      shell: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    },
+  },
   gemini: {
     displayName: "Gemini CLI",
     behaviors: { nativeSessions: "gemini" },
@@ -360,6 +413,9 @@ export const AGENT_PROFILES: Record<AgentProfileId, AgentProfile> = {
     model: {
       flag: "-m",
       models: [
+        { id: "gemini-4-neon", name: "Gemini 4 Neon", provider: "google" },
+        { id: "gemini-4-carbon", name: "Gemini 4 Carbon", provider: "google" },
+        { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", provider: "google" },
         { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", provider: "google" },
         { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", provider: "google" },
       ],

@@ -183,6 +183,7 @@ const PARSER_IDS = new Set([
   "codex-json",
   "goose-stream-json",
   "gemini-json",
+  "antigravity-stream-json",
   "generic-stream-json",
   "generic-json",
 ]);

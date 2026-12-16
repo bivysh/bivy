@@ -199,6 +199,7 @@ export const PLUGIN_MANIFEST_SCHEMA = {
                 "codex-json",
                 "goose-stream-json",
                 "gemini-json",
+                "antigravity-stream-json",
                 "generic-stream-json",
                 "generic-json"
               ],

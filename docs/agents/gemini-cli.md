@@ -34,6 +34,9 @@ Wired to Gemini CLI's `-m` flag:
 
 | id | name |
 | --- | --- |
+| `gemini-4-neon` | Gemini 4 Neon |
+| `gemini-4-carbon` | Gemini 4 Carbon |
+| `gemini-4-hydrogen` | Gemini 4 Hydrogen |
 | `gemini-2.5-pro` | Gemini 2.5 Pro |
 | `gemini-2.5-flash` | Gemini 2.5 Flash |
 

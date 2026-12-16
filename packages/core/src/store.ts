@@ -462,7 +462,9 @@ export interface BranchInfo {
  * original id.
  */
 export function modelAuthApiKeyProvider(provider: string): string {
-  return provider === "openai-codex" ? "openai" : provider;
+  if (provider === "openai-codex") return "openai";
+  if (provider === "google-ai-ultra") return "google";
+  return provider;
 }
 
 export interface ProviderInfo {

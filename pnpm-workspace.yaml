@@ -41,6 +41,11 @@ overrides:
   # serialize-javascript < 7.1.3 (via vite-plugin-pwa → workbox-build →
   # @rollup/plugin-terser, build-time only): GHSA-m5mm-p8h7-m29v. Same major.
   serialize-javascript: 7.1.4
+  # cross-spawn < 7.1.1 (via @modelcontextprotocol/sdk): GHSA-ghv9-86vm-4v8m,
+  # GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f. Same major.
+  cross-spawn: 7.1.2
+  # dompurify < 3.5.0 (via mermaid): GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q. Same major.
+  dompurify: 3.5.1
   # npm expresses these as a nested object under the parent package; pnpm uses a
   # `parent>child` selector. Same intent: pi-coding-agent ships an npm-shrinkwrap
   # pinning vulnerable copies below its own node_modules.
@@ -50,13 +55,13 @@ overrides:
   # released together and a newer sibling can drop exports it imports
   # (pi-codemode 1.4.0 removed MCP_TYPESCRIPT_PREAMBLE). Hold them at the
   # version pi-coding-agent itself is pinned to.
-  "@earendil-works/chord": 1.7.0
-  "@earendil-works/pi-agent-core": 1.7.0
-  "@earendil-works/pi-codemode": 1.7.0
-  "@earendil-works/pi-mcp": 1.7.0
-  "@earendil-works/pi-telemetry": 1.7.0
-  "@earendil-works/pi-schema": 1.7.0
-  "@earendil-works/pi-tui": 1.7.0
+  "@earendil-works/chord": 1.10.0
+  "@earendil-works/pi-agent-core": 1.10.0
+  "@earendil-works/pi-codemode": 1.10.0
+  "@earendil-works/pi-mcp": 1.10.0
+  "@earendil-works/pi-telemetry": 1.10.0
+  "@earendil-works/pi-schema": 1.10.0
+  "@earendil-works/pi-tui": 1.10.0
 
 # pnpm does not run a dependency's install scripts unless it is listed here.
 # Each `true` is arbitrary code we let run at install time, so every entry is a
@@ -89,14 +94,14 @@ minimumReleaseAgeExclude:
   - '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.246 || 0.3.252 || 0.3.258 || 0.3.263 || 0.3.278 || 0.3.284 || 0.3.285 || 0.3.286 || 0.3.310 || 0.3.311 || 0.3.312 || 0.3.314 || 0.3.316 || 0.3.317 || 0.3.318 || 0.3.319 || 0.3.321 || 0.3.322 || 0.3.323 || 0.3.325 || 0.3.326 || 0.3.330 || 0.3.331 || 0.3.332'
   - '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.246 || 0.3.252 || 0.3.258 || 0.3.263 || 0.3.278 || 0.3.284 || 0.3.285 || 0.3.286 || 0.3.310 || 0.3.311 || 0.3.312 || 0.3.314 || 0.3.316 || 0.3.317 || 0.3.318 || 0.3.319 || 0.3.321 || 0.3.322 || 0.3.323 || 0.3.325 || 0.3.326 || 0.3.330 || 0.3.331 || 0.3.332'
   - '@anthropic-ai/claude-agent-sdk@0.3.246 || 0.3.252 || 0.3.258 || 0.3.263 || 0.3.278 || 0.3.284 || 0.3.285 || 0.3.286 || 0.3.310 || 0.3.311 || 0.3.312 || 0.3.314 || 0.3.316 || 0.3.317 || 0.3.318 || 0.3.319 || 0.3.321 || 0.3.322 || 0.3.323 || 0.3.325 || 0.3.326 || 0.3.330 || 0.3.331 || 0.3.332'
-  - '@earendil-works/pi-agent-core@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0'
-  - '@earendil-works/pi-ai@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0'
+  - '@earendil-works/pi-agent-core@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0 || 1.10.0'
+  - '@earendil-works/pi-ai@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0 || 1.10.0'
   - '@earendil-works/pi-client@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2'
-  - '@earendil-works/pi-coding-agent@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0'
+  - '@earendil-works/pi-coding-agent@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0 || 1.10.0'
   - '@earendil-works/pi-protocol@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2'
-  - '@earendil-works/pi-telemetry@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0'
-  - '@earendil-works/pi-tui@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0'
-  - '@earendil-works/chord@0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0'
-  - '@earendil-works/pi-codemode@0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0'
-  - '@earendil-works/pi-mcp@0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0'
-  - '@earendil-works/pi-schema@1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0'
+  - '@earendil-works/pi-telemetry@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0 || 1.10.0'
+  - '@earendil-works/pi-tui@0.84.3 || 0.85.1 || 0.86.1 || 0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0 || 1.10.0'
+  - '@earendil-works/chord@0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0 || 1.10.0'
+  - '@earendil-works/pi-codemode@0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0 || 1.10.0'
+  - '@earendil-works/pi-mcp@0.99.1 || 0.99.2 || 1.0.4 || 1.4.0 || 1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0 || 1.10.0'
+  - '@earendil-works/pi-schema@1.5.0 || 1.5.2 || 1.6.0 || 1.6.1 || 1.7.0 || 1.10.0'

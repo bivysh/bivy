@@ -13,6 +13,7 @@ what's hidden from the picker — see
 | [Claude Code](claude-code.md) | Mixed | Yes |
 | [Codex](codex.md) | Agent (Bivy bridges ChatGPT/API-key logins) | Yes |
 | [OpenCode](opencode.md) | Agent | Yes |
+| [Antigravity](antigravity.md) | Mixed | Yes |
 | [Gemini CLI](gemini-cli.md) | Agent | Yes |
 | [Qwen Code](qwen-code.md) | Agent | Yes |
 | [Goose](goose.md) | Agent | Yes |

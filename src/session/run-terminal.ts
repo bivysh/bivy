@@ -189,6 +189,8 @@ const RESUME_ARGS_BY_AGENT: Record<string, (id: string) => string[]> = {
   claude: (id) => ["--resume", id],
   codex: (id) => ["resume", id],
   grok: (id) => ["--resume", id],
+  antigravity: (id) => ["--conversation", id],
+  agy: (id) => ["--conversation", id],
   gemini: (id) => ["--resume", id],
   qwen: (id) => ["--resume", id],
   opencode: (id) => ["--session", id],

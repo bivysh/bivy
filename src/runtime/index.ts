@@ -474,7 +474,7 @@ function cliModelConfig(id: string, spec: AgentProfile): ProcessModelConfig | un
 
 // Structured parsers that extract token usage from the agent's output (so the
 // runtime can honestly advertise usageReporting — see cli-parsers.extractTokenUsage).
-const USAGE_PARSERS = new Set(["codex-json", "gemini-json", "goose-stream-json"]);
+const USAGE_PARSERS = new Set(["codex-json", "gemini-json", "goose-stream-json", "antigravity-stream-json"]);
 
 /** Whether a CLI agent runs a usage-emitting structured parser this launch. */
 function cliUsageReporting(spec: AgentProfile): boolean {
@@ -1052,6 +1052,7 @@ const BIVY_AGENT_INTEGRATIONS_ORIGIN: AgentIntegrationOrigin = {
 };
 
 const AGENT_ALIASES: Record<string, string[]> = {
+  antigravity: ["agy"],
   opencode: ["open-code"],
   gemini: ["gemini-cli"],
   qwen: ["qwen-code"],

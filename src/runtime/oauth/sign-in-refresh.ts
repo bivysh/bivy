@@ -10,6 +10,7 @@
 
 import { createCredentialVault } from "../credential-store.js";
 import { isNativeOAuthProvider, refreshModelOAuthState } from "./model-oauth.js";
+import { isOAuthClientConfigured } from "./model-oauth-providers.js";
 
 export interface SignInRefreshResult { refreshed: string[]; failed: string[] }
 
@@ -17,7 +18,7 @@ export async function refreshSyncedSignIns(credsDir: string): Promise<SignInRefr
   const result: SignInRefreshResult = { refreshed: [], failed: [] };
   for (const record of await createCredentialVault(credsDir).listRecords()) {
     if (record.sync !== "account" || record.source.kind !== "stored" || record.source.cred.type !== "oauth") continue;
-    if (!isNativeOAuthProvider(record.provider)) continue;
+    if (!isNativeOAuthProvider(record.provider) || !isOAuthClientConfigured(record.provider)) continue;
     const id = `${record.provider}:${record.label}`;
     // A window longer than any token's life: refresh now.
     const state = await refreshModelOAuthState(credsDir, record.provider, record.label, undefined, Number.MAX_SAFE_INTEGER);

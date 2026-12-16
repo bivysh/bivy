@@ -43,6 +43,9 @@ check("gemini maps tier to --approval-mode", () => {
   assert.deepEqual(sandboxArgsFor("gemini", "read-only"), ["--approval-mode", "plan"]);
   assert.deepEqual(sandboxArgsFor("gemini", "workspace-write"), ["--approval-mode", "auto_edit"]);
   assert.deepEqual(sandboxArgsFor("gemini", "danger-full-access"), ["--approval-mode", "yolo"]);
+  assert.deepEqual(sandboxArgsFor("antigravity", "read-only"), ["--mode", "plan"]);
+  assert.deepEqual(sandboxArgsFor("antigravity", "workspace-write"), ["--mode", "accept-edits", "--sandbox"]);
+  assert.deepEqual(sandboxArgsFor("antigravity", "danger-full-access"), ["--dangerously-skip-permissions"]);
 });
 
 check("agents without a native sandbox return no flags", () => {

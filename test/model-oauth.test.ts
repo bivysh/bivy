@@ -70,22 +70,24 @@ async function withInstantTimers(fn: () => Promise<void>): Promise<number[]> {
   return delays;
 }
 
-type FetchStub = { url: string; body: string };
-function stubFetch(handler: (call: FetchStub) => { ok?: boolean; status?: number; json: unknown }): () => FetchStub[] {
+type FetchStub = { url: string; body: string; headers?: Record<string, string> };
+function stubFetch(handler: (call: FetchStub) => { ok?: boolean; status?: number; json: unknown; headers?: Record<string, string> }): () => FetchStub[] {
   const calls: FetchStub[] = [];
-  (globalThis as { fetch: unknown }).fetch = async (input: unknown, init?: { body?: string }) => {
-    const call = { url: String(input), body: String(init?.body ?? "") };
+  (globalThis as { fetch: unknown }).fetch = async (input: unknown, init?: { body?: string; headers?: Record<string, string> }) => {
+    const call = { url: String(input), body: String(init?.body ?? ""), headers: init?.headers };
     calls.push(call);
     const r = handler(call);
-    return { ok: r.ok ?? true, status: r.status ?? 200, text: async () => JSON.stringify(r.json) } as unknown as Response;
+    const resHeaders = new Headers(r.headers ?? {});
+    return { ok: r.ok ?? (r.status ? r.status >= 200 && r.status < 300 : true), status: r.status ?? 200, headers: resHeaders, text: async () => JSON.stringify(r.json) } as unknown as Response;
   };
   return () => calls;
 }
 
 await check("registry lists the natively-owned subscription providers", async () => {
   const ids = nativeOAuthProviderIds().sort();
-  assert.deepEqual(ids, ["anthropic", "openai-codex", "xai"]);
+  assert.deepEqual(ids, ["anthropic", "google-ai-ultra", "openai-codex", "xai"]);
   assert.ok(isNativeOAuthProvider("anthropic"));
+  assert.ok(isNativeOAuthProvider("google-ai-ultra"));
   assert.ok(isNativeOAuthProvider("OpenAI-Codex"), "id match is case-insensitive");
   assert.ok(!isNativeOAuthProvider("github-copilot"), "copilot is not natively owned");
 });
@@ -391,6 +393,105 @@ await check("a token that would expire within the asked window is refreshed ahea
   assert.equal((await refreshModelOAuthState(dir, "anthropic", undefined, undefined, 4 * 3600_000)).state, "expired");
   assert.equal(exchanges, 1);
   assert.equal((await store.read("anthropic"))?.access, "fresh");
+});
+
+await check("Google AI Ultra DPoP login persists dpopKey + 7-day grant end and refreshes with DPoP nonce retry", async () => {
+  const dir = tmpDir();
+  const prevId = process.env.BIVY_GOOGLE_AI_ULTRA_CLIENT_ID;
+  const prevSecret = process.env.BIVY_GOOGLE_AI_ULTRA_CLIENT_SECRET;
+  delete process.env.BIVY_GOOGLE_AI_ULTRA_CLIENT_ID;
+  delete process.env.BIVY_GOOGLE_AI_ULTRA_CLIENT_SECRET;
+  try {
+    await assert.rejects(
+      () => loginModelOAuth(dir, "google-ai-ultra", pasteInteraction("unused")),
+      /BIVY_GOOGLE_AI_ULTRA_CLIENT_ID/,
+      "missing Google OAuth client env surfaces an actionable message",
+    );
+
+    process.env.BIVY_GOOGLE_AI_ULTRA_CLIENT_ID = "test-google-client.apps.googleusercontent.com";
+    process.env.BIVY_GOOGLE_AI_ULTRA_CLIENT_SECRET = "test-google-client-secret-placeholder";
+
+    let authUrl = "";
+    let sawNotice = false;
+    const calls = stubFetch((call) => {
+      assert.equal(call.url, "https://oauth2.googleapis.com/token");
+      assert.ok(call.headers?.DPoP, "sends a DPoP proof header");
+      const [headerB64, payloadB64] = String(call.headers?.DPoP ?? "").split(".");
+      const header = JSON.parse(Buffer.from(headerB64!, "base64url").toString("utf8")) as Record<string, unknown>;
+      const payload = JSON.parse(Buffer.from(payloadB64!, "base64url").toString("utf8")) as Record<string, unknown>;
+      assert.equal(header.typ, "dpop+jwt");
+      assert.equal(header.alg, "ES256");
+      assert.equal(payload.htm, "POST");
+      assert.equal(payload.htu, "https://oauth2.googleapis.com/token");
+
+      const params = new URLSearchParams(call.body);
+      if (params.get("grant_type") === "authorization_code") {
+        assert.equal(params.get("code"), "g-code");
+        const nonce = new URL(authUrl).searchParams.get("nonce");
+        const idHeader = Buffer.from(JSON.stringify({ alg: "RS256" })).toString("base64url");
+        const idPayload = Buffer.from(JSON.stringify({
+          iss: "https://accounts.google.com",
+          aud: "test-google-client.apps.googleusercontent.com",
+          nonce,
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        })).toString("base64url");
+        return {
+          json: {
+            access_token: "g-at-1",
+            refresh_token: "g-rt-1",
+            expires_in: 3600,
+            scope: "openid email profile https://www.googleapis.com/auth/generative-language.peruserquota",
+            id_token: `${idHeader}.${idPayload}.sig`,
+          },
+        };
+      }
+      // Refresh path: first require a DPoP nonce, then succeed when the retry carries it.
+      if (!payload.nonce) {
+        return {
+          status: 400,
+          ok: false,
+          headers: { "dpop-nonce": "nonce-1" },
+          json: { error: "use_dpop_nonce" },
+        };
+      }
+      assert.equal(payload.nonce, "nonce-1");
+      return {
+        headers: { "dpop-nonce": "nonce-2" },
+        json: { access_token: "g-at-2", expires_in: 3600 },
+      };
+    });
+
+    await loginModelOAuth(dir, "google-ai-ultra", {
+      notify(event) {
+        if (event.type === "auth_url") authUrl = event.url;
+        if (event.type === "info" && /Unpaid Services/.test(event.message)) sawNotice = true;
+      },
+      async prompt() {
+        const u = new URL(authUrl);
+        return `${u.searchParams.get("redirect_uri")}?code=g-code&state=${u.searchParams.get("state")}`;
+      },
+    });
+    assert.ok(sawNotice, "surfaces Google's Unpaid Services notice at sign-in");
+    const store = createCredentialVault(dir);
+    const cred = await store.read("google-ai-ultra") as Record<string, unknown>;
+    assert.equal(cred.access, "g-at-1");
+    assert.equal(cred.refresh, "g-rt-1");
+    assert.ok(cred.dpopKey && typeof (cred.dpopKey as Record<string, unknown>).d === "string", "persists the DPoP key");
+    assert.ok(Number(cred.signInEndsAt) > Date.now() + 6 * 86_400_000, "records the 7-day grant end");
+
+    // Force a refresh and verify the DPoP nonce retry + persistence.
+    await store.modify("google-ai-ultra", async (current) => ({ ...current!, type: "oauth", access: "g-at-1", refresh: "g-rt-1", expires: Date.now() - 1000 }));
+    const refreshed = await refreshModelOAuth(dir, "google-ai-ultra");
+    assert.equal(refreshed, "g-at-2");
+    const updated = await store.read("google-ai-ultra") as Record<string, unknown>;
+    assert.equal(updated.dpopNonce, "nonce-2", "persists the latest server DPoP nonce");
+    assert.equal(calls().length, 3, "1 login exchange + 1 nonce challenge + 1 retried refresh");
+  } finally {
+    if (prevId === undefined) delete process.env.BIVY_GOOGLE_AI_ULTRA_CLIENT_ID;
+    else process.env.BIVY_GOOGLE_AI_ULTRA_CLIENT_ID = prevId;
+    if (prevSecret === undefined) delete process.env.BIVY_GOOGLE_AI_ULTRA_CLIENT_SECRET;
+    else process.env.BIVY_GOOGLE_AI_ULTRA_CLIENT_SECRET = prevSecret;
+  }
 });
 
 if (failures > 0) {

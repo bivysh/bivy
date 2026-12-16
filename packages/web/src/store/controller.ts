@@ -2627,7 +2627,9 @@ export class AppController {
       ? "openai-codex"
       : agentId.startsWith("claude")
         ? "anthropic"
-        : modelProvider ?? null;
+        : agentId.startsWith("antigravity")
+          ? "google-ai-ultra"
+          : modelProvider ?? null;
   }
 
   private failLaunchCheckpoint(provisionalId: string, message: string): void {

@@ -71,7 +71,7 @@ for (const theme of themes) {
     // Connected: sign in with the AI plans the user already pays for, on that machine.
     await expect(page.getByRole("heading", { name: "Connect your AI" })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("heading", { name: "Run this on your machine" })).toHaveCount(0);
-    await expect(page.locator(".ai-account")).toHaveCount(2);
+    await expect(page.locator(".ai-account")).toHaveCount(3);
     await page.evaluate(async () => {
       const module = "/src/store/useStore.ts";
       const { controller } = await import(module);

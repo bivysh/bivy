@@ -90,6 +90,7 @@ const RUNTIME_AUTH_PROVIDERS: ReadonlyArray<readonly [prefix: string, provider: 
   ["codex", "openai-codex"],
   ["claude", "anthropic"],
   ["grok", "xai"],
+  ["antigravity", "google-ai-ultra"],
   ["gemini", "google"],
 ];
 

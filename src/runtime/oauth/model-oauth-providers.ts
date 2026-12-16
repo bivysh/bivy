@@ -8,11 +8,12 @@
 // so no credential operation depends on Pi.
 //
 // Covered (fully Bivy-owned): Anthropic (Claude Pro/Max), OpenAI Codex (ChatGPT;
-// device-code), xAI (Grok). GitHub Copilot (two-stage token + dynamic base URL entangled with
+// device-code), Google AI Ultra (Google Desktop OAuth with PKCE + DPoP), xAI
+// (Grok). GitHub Copilot (two-stage token + dynamic base URL entangled with
 // Pi's request layer) and Radius (self-describing gateway) are intentionally not
 // reimplemented here.
 
-export type ModelOAuthFlow = "auth_code" | "device_code" | "openai_codex_device_code";
+export type ModelOAuthFlow = "auth_code" | "device_code" | "openai_codex_device_code" | "google_dpop_auth_code";
 export type TokenEncoding = "json" | "form";
 
 export interface ModelOAuthProvider {
@@ -20,15 +21,22 @@ export interface ModelOAuthProvider {
   /** Subscription-login label shown in the picker. */
   displayName: string;
   clientId: string;
+  /** Optional public desktop-app client secret (e.g. Google Installed App OAuth). */
+  clientSecret?: string;
+  /** Env vars supplying a deployment-registered OAuth client (required when the
+   *  provider approves each app's client separately, such as Google AI Ultra). */
+  clientEnv?: { id: string; secret: string };
   scopes: string;
+  /** Scope that must be present in the granted token response. */
+  requiredScope?: string;
   flow: ModelOAuthFlow;
   tokenEncoding: TokenEncoding;
   /** Token endpoint — code exchange + refresh. */
   tokenUrl: string;
   /** Authorize endpoint (auth_code flow). */
   authorizeUrl?: string;
-  /** Local callback listener (auth_code flow). `redirectHost` is what goes into
-   *  the redirect_uri sent to the provider (may differ from the bind host). */
+  /** Local callback listener (auth_code flow). `port: 0` binds an ephemeral loopback
+   *  port. `redirectHost` is what goes into the redirect_uri sent to the provider. */
   callback?: { port: number; path: string; redirectHost: string };
   /** Hosted/non-loopback redirect URI for auth-code flows that display a paste-back code. */
   redirectUri?: string;
@@ -44,6 +52,10 @@ export interface ModelOAuthProvider {
   deviceParams?: Record<string, string>;
   /** grant_type used when polling the device flow. */
   deviceGrantType?: string;
+  /** Notice surfaced to the user when starting sign-in (e.g. Google Unpaid Services terms). */
+  signInNotice?: { message: string; links?: readonly { url: string; label?: string }[] };
+  /** Fixed grant lifetime in ms when the provider does not send refresh_token_expires_in. */
+  signInLifetimeMs?: number;
   /** Subtract from expiry so tokens refresh a little early. */
   refreshSkewMs: number;
   /** Provider rotates the refresh token on every grant. */
@@ -96,6 +108,33 @@ export const MODEL_OAUTH_PROVIDERS: Record<string, ModelOAuthProvider> = {
     refreshRotates: true,
     accountIdClaim: { path: "https://api.openai.com/auth", field: "chatgpt_account_id" },
   },
+  "google-ai-ultra": {
+    id: "google-ai-ultra",
+    displayName: "Google (AI Ultra plan)",
+    // Google approves each app's Desktop OAuth client separately for the Google
+    // AI Ultra third-party coding agent quota (RFC 8252 + RFC 9449 DPoP), so
+    // deployments supply their registered client credentials via env vars.
+    clientId: "",
+    clientEnv: {
+      id: "BIVY_GOOGLE_AI_ULTRA_CLIENT_ID",
+      secret: "BIVY_GOOGLE_AI_ULTRA_CLIENT_SECRET",
+    },
+    scopes: "openid email profile https://www.googleapis.com/auth/generative-language.peruserquota",
+    requiredScope: "https://www.googleapis.com/auth/generative-language.peruserquota",
+    flow: "google_dpop_auth_code",
+    tokenEncoding: "form",
+    authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+    tokenUrl: "https://oauth2.googleapis.com/token",
+    callback: { port: 0, path: "/oauth2callback", redirectHost: "127.0.0.1" },
+    signInNotice: {
+      message: "Requests on the Google AI Ultra plan follow Google's Unpaid Services terms: Google may log and review prompts and responses.",
+      links: [{ label: "Unpaid Services terms", url: "https://ai.google.dev/gemini-api/terms#unpaid-services" }],
+    },
+    // Google AI Ultra grants expire after 7 days and require re-authentication.
+    signInLifetimeMs: 7 * 24 * 60 * 60 * 1000,
+    refreshSkewMs: 5 * 60 * 1000,
+    refreshRotates: false,
+  },
   xai: {
     id: "xai",
     displayName: "xAI (Grok / X subscription)",
@@ -124,4 +163,28 @@ export function isNativeOAuthProvider(id: string): boolean {
 
 export function getModelOAuthProvider(id: string): ModelOAuthProvider | undefined {
   return MODEL_OAUTH_PROVIDERS[id.trim().toLowerCase()];
+}
+
+/** Whether Bivy has the OAuth client credentials needed to drive login/refresh
+ *  for `id` natively on this machine. False when a provider declares `clientEnv`
+ *  and those env vars are not set. */
+export function isOAuthClientConfigured(id: string): boolean {
+  const provider = getModelOAuthProvider(id);
+  if (!provider) return false;
+  if (!provider.clientEnv) return Boolean(provider.clientId.trim());
+  return Boolean(process.env[provider.clientEnv.id]?.trim() && process.env[provider.clientEnv.secret]?.trim());
+}
+
+/** Resolve the OAuth client id/secret for a provider, reading deployment env
+ *  vars when the provider declares `clientEnv`. */
+export function resolveOAuthClient(provider: ModelOAuthProvider): { clientId: string; clientSecret?: string } {
+  const clientId = (provider.clientEnv ? process.env[provider.clientEnv.id]?.trim() : "") || provider.clientId.trim();
+  const clientSecret = (provider.clientEnv ? process.env[provider.clientEnv.secret]?.trim() : "") || provider.clientSecret?.trim() || undefined;
+  if (!clientId || (provider.clientEnv && !clientSecret)) {
+    const vars = provider.clientEnv ? `${provider.clientEnv.id} and ${provider.clientEnv.secret}` : "the OAuth client credentials";
+    throw new Error(
+      `${provider.displayName} sign-in requires a registered Google Desktop OAuth client (${vars}), or sign in natively with Pi (\`bivy run pi\` -> \`/login\`), Antigravity (\`agy login\`), or a Gemini API key.`,
+    );
+  }
+  return { clientId, ...(clientSecret ? { clientSecret } : {}) };
 }

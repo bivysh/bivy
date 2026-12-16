@@ -62,7 +62,7 @@ export function extractTokenUsage(raw: unknown): UsageSnapshot | undefined {
   };
   const input = num("input_tokens", "prompt_tokens", "promptTokenCount", "inputTokens", "input", "prompt");
   const output = num("output_tokens", "completion_tokens", "candidatesTokenCount", "outputTokens", "output", "completion");
-  const cacheRead = num("cache_read_input_tokens", "cached_input_tokens", "cachedContentTokenCount", "cachedInputTokens", "cache_read");
+  const cacheRead = num("cache_read_input_tokens", "cached_input_tokens", "cachedContentTokenCount", "cachedInputTokens", "cache_read_tokens", "cache_read");
   const cacheWrite = num("cache_creation_input_tokens", "cache_write_input_tokens", "cacheWriteInputTokens", "cache_write");
   const total = num("total_tokens", "totalTokenCount", "totalTokens", "total") ?? ((input ?? 0) + (output ?? 0) || undefined);
   const costUsd = num("cost_usd", "total_cost", "costUsd");
@@ -618,6 +618,116 @@ export function geminiJsonParser(): CliParser {
 }
 
 /**
+ * Parser for Google Antigravity CLI (`agy --output-format stream-json`).
+ * Emits NDJSON with `init`, `step_update`, and terminal `result` envelopes
+ * (per https://antigravity.google/docs/cli/headless):
+ *   - `init`: carries `conversation_id`
+ *   - `step_update`: `step_type: "agent_response"` streams `text_delta`;
+ *     `step_type: "tool"` carries `tool_name` + `tool_info` (`parameters`,
+ *     `output`, `error`); per-step `usage` is merged defensively.
+ *   - `result`: terminal status (`SUCCESS` | `ERROR` | …), `response`, `error`,
+ *     and cumulative `usage`.
+ */
+export function antigravityStreamJsonParser(): CliParser {
+  const acc = new TurnAccumulator({ provider: "antigravity", protocol: "structured-pipe" });
+  let sessionRef: string | undefined;
+  let sawText = false;
+  let rawBuffer = "";
+  const startedTools = new Set<string>();
+  const finishedTools = new Set<string>();
+  let toolSeq = 0;
+
+  return {
+    onLine(line) {
+      const events: RuntimeEvent[] = [];
+      const trimmed = line.trim();
+      if (!trimmed) return events;
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(trimmed);
+      } catch {
+        rawBuffer += `${line}\n`;
+        return events;
+      }
+      const event = String(msg.event ?? "");
+      if (typeof msg.conversation_id === "string" && msg.conversation_id.trim()) {
+        sessionRef = msg.conversation_id.trim();
+      }
+      if (event === "init") {
+        return events;
+      }
+      if (event === "step_update") {
+        const step = msg.step_update as Record<string, unknown> | undefined;
+        if (!step || typeof step !== "object") return events;
+        if (typeof step.conversation_id === "string" && step.conversation_id.trim()) {
+          sessionRef = step.conversation_id.trim();
+        }
+        acc.addUsage(extractTokenUsage(step.usage));
+        const stepType = String(step.step_type ?? "").toLowerCase();
+        if (stepType === "agent_response" && typeof step.text_delta === "string" && step.text_delta) {
+          acc.appendText(step.text_delta, events);
+          sawText = true;
+        } else if (stepType === "tool") {
+          const info = (step.tool_info && typeof step.tool_info === "object"
+            ? step.tool_info
+            : {}) as Record<string, unknown>;
+          const toolName = String(info.name ?? step.tool_name ?? "tool");
+          const toolId = typeof step.step_index === "number" ? `agy-step-${step.step_index}` : `agy-tool-${++toolSeq}`;
+          if (!startedTools.has(toolId)) {
+            startedTools.add(toolId);
+            acc.addToolUse(toolId, toolName, info.parameters ?? {}, events);
+          }
+          const state = String(step.state ?? "").toUpperCase();
+          const hasResult = state === "DONE" || info.output !== undefined || info.error !== undefined;
+          if (hasResult && !finishedTools.has(toolId)) {
+            finishedTools.add(toolId);
+            const err = info.error as { message?: unknown; type?: unknown } | string | undefined;
+            const isError = Boolean(err);
+            const resultPayload = isError
+              ? (typeof err === "string" ? err : String(err?.message ?? err?.type ?? "Tool failed"))
+              : (info.output ?? "");
+            acc.addToolResult(toolId, toolName, resultPayload, events, isError);
+          }
+        }
+        return events;
+      }
+      if (event === "result") {
+        const result = (msg.result && typeof msg.result === "object"
+          ? msg.result
+          : msg) as Record<string, unknown>;
+        if (typeof result.conversation_id === "string" && result.conversation_id.trim()) {
+          sessionRef = result.conversation_id.trim();
+        }
+        acc.addUsage(extractTokenUsage(result.usage));
+        const status = String(result.status ?? "").toUpperCase();
+        const err = typeof result.error === "string" && result.error.trim() ? result.error.trim() : "";
+        if (err || (status && status !== "SUCCESS")) {
+          events.push({ type: "session.error", error: err || `Antigravity exited with status ${status}` });
+        } else if (!sawText && typeof result.response === "string" && result.response) {
+          acc.appendText(result.response, events);
+          sawText = true;
+        }
+        acc.finish(events);
+        return events;
+      }
+      return events;
+    },
+    onClose(code, stderr) {
+      const events: RuntimeEvent[] = [];
+      if (!acc.ended) {
+        if (!sawText && rawBuffer.trim()) acc.appendText(rawBuffer.trim(), events);
+        else if (!sawText && code && code !== 0 && stderr.trim()) events.push({ type: "session.error", error: stderr.trim().slice(-2000) });
+        acc.finish(events);
+      }
+      return events;
+    },
+    messages: () => acc.history(),
+    usage: () => acc.usageSnapshot,
+    sessionRef: () => sessionRef,
+  };
+}
+
+/**
  * Pull a plain-text chunk out of a heterogeneous streaming-JSON event, covering
  * the shapes the popular agent CLIs emit (Claude/ACP assistant blocks, OpenAI
  * chat deltas, and flat `{text|content|response|…}` fields). Returns "" when the
@@ -919,6 +1029,7 @@ export const CLI_PARSERS: Record<string, CliParserFactory> = {
   "codex-json": codexJsonParser,
   "goose-stream-json": gooseStreamJsonParser,
   "gemini-json": geminiJsonParser,
+  "antigravity-stream-json": antigravityStreamJsonParser,
   // Tolerant, format-agnostic parsers for CLIs whose JSON vocabularies we haven't
   // pinned exactly yet (opt-in per agent via a spec parserId; see AGENT_PROFILES).
   "generic-stream-json": genericStreamJsonParser,

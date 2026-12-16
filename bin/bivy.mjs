@@ -1201,6 +1201,8 @@ const AGENT_HEADLESS_FLAGS = {
   default: ["-p", "--print"],
   claude: ["-p", "--print"],
   codex: ["exec", "--json"],
+  antigravity: ["-p", "--print", "--prompt"],
+  agy: ["-p", "--print", "--prompt"],
   gemini: ["-p", "--prompt"],
   qwen: ["-p", "--prompt"],
   aider: ["--message", "--msg"],
@@ -1249,7 +1251,7 @@ function applyAgentRunArgs(agentId, spec) {
 
 // Args that mean the caller already chose a session (pin or resume), so we must
 // not inject our own --session-id over the top.
-const SESSION_ID_CONFLICTS = ["--session-id", "--resume", "-r", "-c", "--continue"];
+const SESSION_ID_CONFLICTS = ["--session-id", "--resume", "--conversation", "-r", "-c", "--continue"];
 
 // How each agent's native CLI resumes a saved session by id. `bivy resume`/`bivy
 // sessions` reopen a durable session by relaunching it through `bivy run` with
@@ -1260,6 +1262,8 @@ const AGENT_RESUME_ARGS = {
   claude: (id) => ["--resume", id],
   codex: (id) => ["resume", id],
   grok: (id) => ["--resume", id],
+  antigravity: (id) => ["--conversation", id],
+  agy: (id) => ["--conversation", id],
   gemini: (id) => ["--resume", id],
   qwen: (id) => ["--resume", id],
   // `opencode -s, --session  session id to continue` (TUI), per `opencode --help`.
