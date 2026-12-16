@@ -42,6 +42,7 @@ const mobileSpecs = [
   "**/session-changes-section.spec.ts",
   "**/files-sheet.spec.ts",
   "**/credential-vault.spec.ts",
+  "**/voice-hands-free.spec.ts",
 ];
 
 // Mobile-specific specs whose mobile run does everything the desktop run does

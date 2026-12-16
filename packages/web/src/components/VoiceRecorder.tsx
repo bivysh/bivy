@@ -12,6 +12,11 @@ import { Spinner } from "./Spinner.js";
 // there is no separate "press to start" step here.
 
 const BAR_COUNT = 28;
+/** VAD thresholds on normalized 0..1 average frequency energy for Hands-Free auto-send. */
+const VAD_SPEECH_THRESHOLD = 0.085;
+const VAD_SILENCE_THRESHOLD = 0.045;
+const VAD_SPEECH_MIN_MS = 180;
+const VAD_SILENCE_STOP_MS = 1600;
 
 // Prefer Opus-in-WebM where available (small, high quality); fall back through
 // the formats Safari/iOS actually produce. Empty string → let MediaRecorder pick.
@@ -55,6 +60,9 @@ export function VoiceRecorder({
   onCancel,
   onError,
   stop = 0,
+  autoStopOnSilence = false,
+  handsFree = false,
+  onToggleHandsFree,
 }: {
   transcribe: (audioBase64: string, mimeType: string) => Promise<string>;
   onResult: (text: string) => void;
@@ -62,9 +70,18 @@ export function VoiceRecorder({
   onError: (message: string) => void;
   /** Bump to finish from outside, like ✓ (a released hold-to-talk). */
   stop?: number;
+  /** Automatically finalize recording after speech followed by trailing silence. */
+  autoStopOnSilence?: boolean;
+  /** Whether hands-free loop mode is currently active. */
+  handsFree?: boolean;
+  /** Optional 1-tap toggle right in the voice bar. */
+  onToggleHandsFree?: () => void;
 }) {
   const [elapsed, setElapsed] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [vadPhase, setVadPhase] = useState<"listening" | "speaking">("listening");
+  const autoStopRef = useRef(autoStopOnSilence);
+  autoStopRef.current = autoStopOnSilence;
   // Escape backs out of the recording bar at any point.
   useModalEscape(() => cancel());
 
@@ -166,8 +183,16 @@ export function VoiceRecorder({
       analyser.fftSize = 64;
       source.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
+      let speechStartAt = 0;
+      let heardSpeech = false;
+      let silenceStartAt = 0;
+      let autoTriggered = false;
       const tick = () => {
         analyser.getByteFrequencyData(data);
+        let energySum = 0;
+        for (let i = 0; i < data.length; i++) energySum += (data[i] ?? 0) / 255;
+        const avgEnergy = data.length ? energySum / data.length : 0;
+
         for (let i = 0; i < BAR_COUNT; i++) {
           const el = barsRef.current[i];
           if (!el) continue;
@@ -175,6 +200,27 @@ export function VoiceRecorder({
           // silence still shows a resting sliver rather than collapsing.
           const v = (data[Math.floor((i / BAR_COUNT) * data.length)] ?? 0) / 255;
           el.style.transform = `scaleY(${Math.max(0.12, v)})`;
+        }
+
+        if (autoStopRef.current && !autoTriggered && !cancelledRef.current) {
+          const now = Date.now();
+          if (avgEnergy >= VAD_SPEECH_THRESHOLD) {
+            if (!speechStartAt) speechStartAt = now;
+            if (!heardSpeech && now - speechStartAt >= VAD_SPEECH_MIN_MS) {
+              heardSpeech = true;
+              setVadPhase("speaking");
+            }
+            silenceStartAt = 0;
+          } else if (heardSpeech && avgEnergy <= VAD_SILENCE_THRESHOLD) {
+            if (!silenceStartAt) silenceStartAt = now;
+            else if (now - silenceStartAt >= VAD_SILENCE_STOP_MS) {
+              autoTriggered = true;
+              confirm();
+              return;
+            }
+          } else if (!heardSpeech && avgEnergy <= VAD_SILENCE_THRESHOLD) {
+            speechStartAt = 0;
+          }
         }
         rafRef.current = requestAnimationFrame(tick);
       };
@@ -253,7 +299,18 @@ export function VoiceRecorder({
           />
         ))}
       </div>
-      <span className="voice-time">{busy ? "…" : fmtElapsed(elapsed)}</span>
+      <span className="voice-time">{busy ? "…" : autoStopOnSilence ? (vadPhase === "speaking" ? "Speaking" : "Listening") : fmtElapsed(elapsed)}</span>
+      {onToggleHandsFree && (
+        <button
+          type="button"
+          className={`btn sm ghost voice-hf-toggle${handsFree ? " active" : ""}`}
+          aria-pressed={handsFree}
+          onClick={onToggleHandsFree}
+          title={handsFree ? "Exit hands-free mode" : "Enable hands-free auto-send & read-aloud"}
+        >
+          Hands-free
+        </button>
+      )}
       <button type="button" className="voice-btn confirm" onClick={confirm} disabled={busy} aria-label="Use recording">
         {busy ? <Spinner size="sm" tone="inverse" /> : "✓"}
       </button>

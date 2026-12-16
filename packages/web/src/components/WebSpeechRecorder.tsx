@@ -15,29 +15,50 @@ export function webSpeechSupported(): boolean {
   );
 }
 
+const SILENCE_AUTO_STOP_MS = 1600;
+
 export function WebSpeechRecorder({
   onResult,
   onCancel,
   onError,
   stop = 0,
+  autoStopOnSilence = false,
+  handsFree = false,
+  onToggleHandsFree,
 }: {
   onResult: (text: string) => void;
   onCancel: () => void;
   onError: (message: string) => void;
   /** Bump to finish from outside, like ✓ (a released hold-to-talk). */
   stop?: number;
+  /** Automatically finalize after spoken words followed by silence. */
+  autoStopOnSilence?: boolean;
+  /** Whether hands-free loop mode is active. */
+  handsFree?: boolean;
+  onToggleHandsFree?: () => void;
 }) {
   const [display, setDisplay] = useState("");
   const recRef = useRef<any>(null);
   const finalRef = useRef("");
   const interimRef = useRef("");
   const doneRef = useRef(false);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoStopRef = useRef(autoStopOnSilence);
+  autoStopRef.current = autoStopOnSilence;
+
+  const clearSilenceTimer = () => {
+    if (silenceTimerRef.current != null) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+  };
 
   // Single exit path: stop the recogniser, and (when accepting) deliver the best
   // text we have from the refs so no result is lost to a stale closure.
   const settle = (accept: boolean) => {
     if (doneRef.current) return;
     doneRef.current = true;
+    clearSilenceTimer();
     try {
       if (accept) recRef.current?.stop();
       else recRef.current?.abort();
@@ -76,7 +97,14 @@ export function WebSpeechRecorder({
         else interim += r[0].transcript;
       }
       interimRef.current = interim;
-      setDisplay(`${finalRef.current} ${interim}`.trim());
+      const combined = `${finalRef.current} ${interim}`.trim();
+      setDisplay(combined);
+      if (autoStopRef.current && combined) {
+        clearSilenceTimer();
+        silenceTimerRef.current = setTimeout(() => {
+          try { recRef.current?.stop(); } catch { settle(true); }
+        }, SILENCE_AUTO_STOP_MS);
+      }
     };
     rec.onerror = (e: any) => {
       const err = e?.error;
@@ -95,6 +123,7 @@ export function WebSpeechRecorder({
     }
     return () => {
       doneRef.current = true;
+      clearSilenceTimer();
       try {
         rec.abort();
       } catch {
@@ -118,6 +147,17 @@ export function WebSpeechRecorder({
         <StatusDot status="working" />
         <span className="voice-listening-text">{display || "Listening…"}</span>
       </div>
+      {onToggleHandsFree && (
+        <button
+          type="button"
+          className={`btn sm ghost voice-hf-toggle${handsFree ? " active" : ""}`}
+          aria-pressed={handsFree}
+          onClick={onToggleHandsFree}
+          title={handsFree ? "Exit hands-free mode" : "Enable hands-free auto-send & read-aloud"}
+        >
+          Hands-free
+        </button>
+      )}
       <button
         type="button"
         className="voice-btn confirm"

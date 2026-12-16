@@ -27,6 +27,7 @@ import { cloudComputerToWake, cloudDestinations, nodePresence, runnerDeletionNot
 import { orderConnectedModels } from "../packages/web/src/modelPickerCatalog.js";
 import { quoteForReply } from "../packages/web/src/quote.js";
 import { agentForProviders, signInMachineOnline, signInSync } from "../packages/web/src/onboarding.js";
+import { markdownToConciseSpeech, parseVoiceApprovalCommand } from "../packages/web/src/speech.js";
 
 test("account routing follows project, active, default and ambiguity rules", () => {
   const records = [{ label: "default" }, { label: "work" }];
@@ -270,4 +271,32 @@ test("the model picker lists each provider's newest models first, without dated 
 test("a quoted reply is one Markdown quote block with the cursor line below it", () => {
   assert.equal(quoteForReply("  First line  \r\n\n```ts\nconst x = 1;\n```\n"), "> First line\n>\n> ```ts\n> const x = 1;\n> ```\n\n");
   assert.equal(quoteForReply(" \n "), "");
+});
+
+test("hands-free concise speech strips code blocks, tables, URLs, and deep path prefixes", () => {
+  const reply = [
+    "Updated /home/staging/repos/bivy/packages/web/src/speech.ts to fix voice routing.",
+    "",
+    "| Check | Result |",
+    "| --- | --- |",
+    "| Lint | Pass |",
+    "",
+    "```ts",
+    "const noisy = true;",
+    "```",
+    "",
+    "See https://example.com/pr/1675 for details.",
+  ].join("\n");
+  const spoken = markdownToConciseSpeech(reply);
+  assert.equal(spoken, "Updated speech.ts to fix voice routing. See for details.");
+  assert.equal(markdownToConciseSpeech("```js\nconsole.log(1)\n```"), "Done. I updated the code.");
+});
+
+test("voice approval parser accepts brief approve/deny commands and ignores normal prompts", () => {
+  assert.equal(parseVoiceApprovalCommand("Approve!"), "approve");
+  assert.equal(parseVoiceApprovalCommand("yes, go ahead"), null); // 3 words not in exact set
+  assert.equal(parseVoiceApprovalCommand("Go ahead."), "approve");
+  assert.equal(parseVoiceApprovalCommand("deny"), "deny");
+  assert.equal(parseVoiceApprovalCommand("Don't allow"), "deny");
+  assert.equal(parseVoiceApprovalCommand("yes please refactor the login controller and add tests"), null);
 });

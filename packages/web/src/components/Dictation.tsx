@@ -19,11 +19,14 @@ export const NO_DICTATION = "Add a Groq or OpenAI key in Settings → Voice inpu
 
 /** The recording bar for an engine. It starts listening when it mounts;
  *  bump `stop` to finish from outside (a released hold-to-talk). */
-export function Dictation({ engine, stop, onResult, onCancel, onError }: {
+export function Dictation({ engine, stop, autoStopOnSilence, handsFree, onToggleHandsFree, onResult, onCancel, onError }: {
   engine: DictationEngine; stop?: number;
+  autoStopOnSilence?: boolean;
+  handsFree?: boolean;
+  onToggleHandsFree?: () => void;
   onResult: (text: string) => void; onCancel: () => void; onError: (message: string) => void;
 }) {
   return engine === "server"
-    ? <VoiceRecorder transcribe={(audio, mime) => controller.transcribe(audio, mime)} stop={stop} onResult={onResult} onCancel={onCancel} onError={onError} />
-    : <WebSpeechRecorder stop={stop} onResult={onResult} onCancel={onCancel} onError={onError} />;
+    ? <VoiceRecorder transcribe={(audio, mime) => controller.transcribe(audio, mime)} stop={stop} autoStopOnSilence={autoStopOnSilence} handsFree={handsFree} onToggleHandsFree={onToggleHandsFree} onResult={onResult} onCancel={onCancel} onError={onError} />
+    : <WebSpeechRecorder stop={stop} autoStopOnSilence={autoStopOnSilence} handsFree={handsFree} onToggleHandsFree={onToggleHandsFree} onResult={onResult} onCancel={onCancel} onError={onError} />;
 }

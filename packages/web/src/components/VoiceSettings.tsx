@@ -63,6 +63,59 @@ export function VoiceSettings({ state, onManageKey }: { state: AppState; onManag
       </section>
 
       <section className="settings-section">
+        <h3>Hands-free mode</h3>
+        <p className="muted">Walk &amp; code without touching the screen: automatically send after you pause, hear concise reply summaries, and answer non-critical approvals by voice.</p>
+        <div className="settings-toggle-row">
+          <div className="settings-toggle-text">
+            <div className="settings-toggle-title">Start mic in hands-free mode</div>
+            <p className="muted small">Auto-send after 1.6 s of silence and listen again once the reply finishes.</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={speech.handsFree}
+            aria-label="Start mic in hands-free mode"
+            className={`settings-toggle${speech.handsFree ? " on" : ""}`}
+            onClick={() => updateSpeech({ handsFree: !speech.handsFree })}
+          >
+            <span className="settings-toggle-knob" aria-hidden />
+          </button>
+        </div>
+        <div className="settings-toggle-row">
+          <div className="settings-toggle-text">
+            <div className="settings-toggle-title">Read concise summaries aloud</div>
+            <p className="muted small">Skips raw code blocks, tables, and URLs when reading completed replies in hands-free mode.</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={speech.autoReadReplies}
+            aria-label="Read concise summaries aloud"
+            className={`settings-toggle${speech.autoReadReplies ? " on" : ""}`}
+            onClick={() => updateSpeech({ autoReadReplies: !speech.autoReadReplies })}
+          >
+            <span className="settings-toggle-knob" aria-hidden />
+          </button>
+        </div>
+        <div className="settings-toggle-row">
+          <div className="settings-toggle-text">
+            <div className="settings-toggle-title">Voice Approve / Deny</div>
+            <p className="muted small">Say “Approve” or “Deny” when an agent asks permission. Critical actions always require on-screen confirmation.</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={speech.voiceApprovals}
+            aria-label="Voice Approve or Deny"
+            className={`settings-toggle${speech.voiceApprovals ? " on" : ""}`}
+            onClick={() => updateSpeech({ voiceApprovals: !speech.voiceApprovals })}
+          >
+            <span className="settings-toggle-knob" aria-hidden />
+          </button>
+        </div>
+      </section>
+
+      <section className="settings-section">
         <h3>Read aloud</h3>
         <p className="muted">Choose the reader used by the speaker button on assistant replies. OpenAI speech is higher quality; browser speech is free and stays on this device.</p>
         <label className="field-label" htmlFor="speech-reader">Reader</label>
