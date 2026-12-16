@@ -86,7 +86,7 @@ button:not(:disabled), a.btn { touch-action: manipulation; }
    (not `:focus`) so mouse/touch taps stay visually quiet. */
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible,
 select:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 /* Respect the OS-level motion preference: stop every looping/transition
@@ -534,16 +534,27 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 .session-group-label {
   padding: var(--space-3) var(--space-2) var(--space-1); color: var(--muted);
   display: flex; align-items: center; gap: var(--space-2);
-  font-size: var(--text-base); line-height: var(--lh-base); font-weight: var(--weight-normal);
+  font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-semibold);
+  letter-spacing: 0.06em; text-transform: uppercase;
 }
 .session-group-label:first-child { padding-top: var(--space-2); }
 .session-group-label::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .session-item {
   position: relative; display: flex; align-items: center; gap: var(--space-2); width: 100%; text-align: left;
   padding: 6px var(--space-2); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink);
+  transition: background var(--dur-fast) var(--ease-standard);
 }
-.session-item:hover { background: var(--surface-2); }
-.session-item.active, .session-item[aria-current="page"] { background: var(--surface-2); }
+.session-item:hover { background: var(--hover-bg); }
+.session-item.active, .session-item[aria-current="page"] {
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
+}
+.session-item.active::before, .session-item[aria-current="page"]::before {
+  content: ""; position: absolute; left: 3px; top: 7px; bottom: 7px; width: 2.5px;
+  border-radius: var(--radius-full); background: var(--signal);
+}
+.session-item.active .session-name, .session-item[aria-current="page"] .session-name {
+  font-weight: var(--weight-medium);
+}
 /* Two single-line rows: title (+ status dot, PR mark, age) over a quiet meta
    line. A dot appears only for states that want attention (see RowMark). */
 .session-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
@@ -720,7 +731,7 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
    backstop with no scrollbar. Giving the box a definite (stretched) width
    instead means children can only overflow *themselves* (the .pre already has
    its own overflow-x:auto), never the parent. */
-.msg.assistant { align-self: stretch; width: 100%; font-size: var(--text-base); line-height: 1.6; }
+.msg.assistant { align-self: stretch; width: 100%; font-size: var(--text-prose); line-height: var(--lh-prose); }
 /* Live streaming prose is rendered as plain text (no markdown pass per update);
    preserve its newlines/indentation and wrap long lines so it reads naturally
    until the finished markdown bubble replaces it at message_end. */
@@ -761,31 +772,38 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 .msg.assistant blockquote { border-left: 3px solid var(--line-strong); padding-left: 12px; color: var(--muted); }
 .msg.assistant a { color: var(--accent); text-decoration: underline; }
 .msg.assistant pre {
-  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm);
-  padding: 10px 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.5;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md);
+  padding: 10px 12px; overflow-x: auto; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55;
   max-width: 100%;
 }
-/* decorateCodeBlocks wraps each <pre> so the copy button can sit in the corner
-   without scrolling away with the code. The wrapper inherits the block spacing
-   the bare <pre> used to own (the margin rules above target pre as a direct child
-   of .msg.assistant; nested in a wrapper they'd collapse to 0), so relocate it. */
-.msg.assistant .code-block-wrap { position: relative; margin: 0.5em 0; }
+/* decorateCodeBlocks wraps each <pre> with a crisp header bar (language + copy)
+   outside the `<pre>` horizontal scroller so copy never scrolls away. */
+.msg.assistant .code-block-wrap {
+  position: relative; margin: 0.65em 0; border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--surface-2); overflow: hidden;
+}
 .msg.assistant .code-block-wrap:first-child { margin-top: 0; }
 .msg.assistant .code-block-wrap:last-child { margin-bottom: 0; }
-.msg.assistant .code-block-wrap > pre { margin: 0; }
-.code-copy-btn {
-  position: absolute; top: 6px; right: 6px;
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px; padding: 0;
-  border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: var(--surface); color: var(--muted);
-  cursor: pointer; opacity: 0; transition: opacity 0.12s ease, color 0.12s ease;
+.msg.assistant .code-block-wrap > pre { margin: 0; border: 0; border-radius: 0; background: transparent; }
+.code-block-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-3) 55%, var(--surface-2));
 }
-.code-block-wrap:hover .code-copy-btn, .code-copy-btn:focus-visible { opacity: 1; }
-.code-copy-btn:hover { color: var(--ink); background: var(--surface-2); }
-.code-copy-btn.copied { color: var(--ok); opacity: 1; }
-@media (hover: none) { .code-copy-btn { opacity: 0.6; } }
-.msg.assistant code { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 4px; font-size: 0.9em; }
+.code-block-lang {
+  font-family: var(--font-mono); font-size: var(--text-xs); line-height: var(--lh-xs);
+  color: var(--muted); text-transform: lowercase; user-select: none;
+}
+.code-copy-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 24px; padding: 0 7px;
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: transparent; color: var(--muted); font-size: var(--text-xs); font-weight: var(--weight-medium);
+  cursor: pointer; transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
+}
+.code-copy-btn:hover { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.code-copy-btn.copied { color: var(--ok); }
+.msg.assistant code { font-family: var(--font-mono); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 1px 5px; font-size: 0.88em; }
 /* A file path the agent named: opens it in Files (filePaths.ts). */
 .msg.assistant code.md-file-link { cursor: pointer; text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; }
 .msg.assistant code.md-file-link:hover { border-color: var(--line-strong); text-decoration-color: var(--accent); }
@@ -940,7 +958,7 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 /* The turn's line already says Worked/Working; each batch inside is just what
    it did, so the label doesn't repeat one level down. */
 .turn-work-body .tool-group-label { display: none; }
-.tool-stat { display: inline-flex; align-items: center; gap: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; flex: none; }
+.tool-stat { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 12px; flex: none; }
 .tool-stat .add { color: var(--ok); }
 .tool-stat .del { color: var(--danger); }
 
@@ -960,11 +978,11 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 /* Failed tool call: a compact badge on the row and an error-tinted outcome. */
 .tool-group-line.is-error:not(.is-running) .tool-group-state { display: block; width: 8px; height: 8px; flex: none; border-radius: var(--radius-full); background: var(--danger); }
 .tool-detail-value.is-error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
-.activity-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.activity-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; font-family: var(--font-mono); }
 .activity-detail { display: grid; gap: 14px; padding: 4px 14px 16px; }
 .tool-detail-block { display: grid; gap: 4px; min-width: 0; }
 .tool-detail-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.tool-detail-value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; max-width: 100%; overflow-x: auto; white-space: pre; }
+.tool-detail-value { font-family: var(--font-mono); font-size: 12.5px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; max-width: 100%; overflow-x: auto; white-space: pre; }
 .tool-detail-value.output { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
 .handoff-seed-text { max-height: none; }
 /* Hand-off line: label + summary, a link to the source session, then the rest
@@ -1000,17 +1018,23 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 .plan-step.is-in_progress .plan-text { font-weight: var(--weight-medium); }
 .plan-step.is-cancelled .plan-text { color: var(--muted); text-decoration: line-through; }
 
-.diff-viewer { max-width: 100%; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.45; }
+.diff-viewer { max-width: 100%; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .diff-hunk + .diff-hunk { border-top: 1px solid var(--line); }
-.diff-hunk-title { position: sticky; top: 0; z-index: var(--z-base); display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; color: var(--muted); background: var(--surface-3); border-bottom: 1px solid var(--line); font-family: inherit; font-size: 12px; font-weight: 700; }
+.diff-hunk-title { position: sticky; top: 0; z-index: var(--z-base); display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--line); font-family: inherit; font-size: 12px; font-weight: 600; }
 .diff-hunk-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.diff-line { display: grid; grid-template-columns: 28px minmax(max-content, 1fr); min-width: 100%; white-space: pre; }
-.diff-line.add { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
-.diff-line.del { background: var(--danger-soft); color: var(--danger); }
+.diff-line { display: grid; grid-template-columns: 36px 36px 20px minmax(max-content, 1fr); min-width: 100%; white-space: pre; color: var(--ink); }
+.diff-line.add { background: var(--ok-soft); }
+.diff-line.add .diff-gutter { color: var(--ok); font-weight: var(--weight-semibold); }
+.diff-line.del { background: var(--danger-soft); }
+.diff-line.del .diff-gutter { color: var(--danger); font-weight: var(--weight-semibold); }
 .diff-line.ctx { color: var(--ink); }
-.diff-line.skip { grid-template-columns: 28px 1fr; color: var(--muted); background: var(--surface-3); font-style: italic; }
+.diff-line.skip { grid-template-columns: 36px 36px 20px 1fr; color: var(--muted); background: var(--surface-2); font-style: italic; }
+.diff-ln { user-select: none; text-align: right; padding: 0 6px 0 4px; color: color-mix(in srgb, var(--muted) 72%, transparent); font-size: var(--text-xs); border-right: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .diff-gutter { user-select: none; text-align: center; color: var(--muted); border-right: 1px solid color-mix(in srgb, var(--line) 65%, transparent); }
 .diff-code { padding: 0 10px; }
+.diff-word { background: transparent; color: inherit; border-radius: 2px; padding: 0 1px; }
+.diff-line.add .diff-word, .diff-side.add .diff-word { background: color-mix(in srgb, var(--ok) 28%, transparent); }
+.diff-line.del .diff-word, .diff-side.del .diff-word { background: color-mix(in srgb, var(--danger) 28%, transparent); }
 
 /* ---- Working row ---- */
 .working-row { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
@@ -1043,7 +1067,7 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 }
 .approval-fields { display: grid; gap: 6px; margin-bottom: 8px; }
 .approval-field-label { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--muted); }
-.approval-field-value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; overflow-wrap: anywhere; word-break: break-word; white-space: pre-line; }
+.approval-field-value { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; word-break: break-word; white-space: pre-line; }
 /* A long edit scrolls inside the card so the actions stay in reach. */
 .approval-card .diff-viewer { max-height: min(40vh, 420px); margin-bottom: var(--space-2); }
 .approval-raw-toggle { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 0; margin-bottom: 8px; text-decoration: underline; }
@@ -1213,7 +1237,7 @@ input, textarea, select { font-family: inherit; font-size: 16px; }
 .run-sheet-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding: 6px var(--space-4); font-size: var(--text-sm); }
 .run-sheet-row .k { flex: none; color: var(--muted); }
 .run-sheet-row .v { min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: flex-end; align-items: center; color: var(--ink); font-weight: 600; text-align: right; }
-.run-sheet-row code { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; padding: 1px 5px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface-2); }
+.run-sheet-row code { font-family: var(--font-mono); font-size: 12px; padding: 1px 5px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface-2); }
 .run-sheet-checks { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
 
 /* One-word exception hint on a sidebar row's meta line (failed / needs-you). */
@@ -1283,8 +1307,9 @@ button.sheet-action:last-child { border-bottom: 0; }
 .composer-card {
   position: relative;
   flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1);
-  border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); border-radius: var(--radius-xl); background: var(--bg);
-  box-shadow: var(--shadow-sm); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-xl); background: var(--surface);
+  box-shadow: var(--shadow-md), var(--rim-top); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  transition: border-color var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard);
 }
 /* Slash-command autocomplete: a popover floating just above the composer. */
 .slash-menu {
@@ -1300,7 +1325,10 @@ button.sheet-action:last-child { border-bottom: 0; }
 /* @ picker rows: file name, then its folder, cut from the end on narrow screens. */
 .file-mention-item .slash-name { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .file-mention-item .slash-desc { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer-card:focus-within { border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
+.composer-card:focus-within {
+  border-color: color-mix(in srgb, var(--signal) 48%, var(--line-strong));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--signal) 13%, transparent), var(--shadow-md), var(--rim-top);
+}
 /* Keep two readable lines even when autosize runs inside the hidden onboarding shell. */
 .composer-input {
   min-height: calc(2 * var(--lh-lg) + 2 * var(--space-1)); flex-shrink: 0;
@@ -1330,11 +1358,9 @@ button.sheet-action:last-child { border-bottom: 0; }
 /* Glyph-only / short controls keep their natural width; only the long
    agent + model labels give way when space is tight. */
 .attach-pill { flex: none; }
-/* 40px, not the full ~44px guideline — the composer row is tight (pills +
-   mic + send all share it) and 44px started crowding/wrapping the pill row on
-   a narrow phone. 40px is a meaningful step up from the previous 36px without
-   that regression. */
-.composer-btn { width: 26px; height: 26px; border-radius: var(--radius-full); font-size: var(--text-base); border: 0; flex: none; font-size: 18px; display: grid; place-items: center; transition: transform 0.08s ease, background 0.12s ease; }
+/* 32px on desktop pointers (cleanly balanced inside the composer footer);
+   mobile media query bumps this up to 44px for touch ergonomics. */
+.composer-btn { width: 32px; height: 32px; border-radius: var(--radius-full); border: 0; flex: none; font-size: var(--text-lg); display: grid; place-items: center; transition: transform var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard); }
 .composer-btn.send { background: var(--accent); color: var(--accent-contrast); }
 .composer-btn.send:not(:disabled):hover { background: var(--accent-hover); }
 .composer-btn.send:not(:disabled):active { transform: scale(0.92); }
@@ -1598,14 +1624,14 @@ button.sheet-action:last-child { border-bottom: 0; }
 }
 .repo-connect-command code {
   flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--ink);
+  font-family: var(--font-mono); font-size: 12.5px; color: var(--ink);
   scrollbar-width: none;
 }
 .repo-connect-command code::-webkit-scrollbar { display: none; }
 .repo-connect-command .is-copied { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--line-strong)); }
 .repo-connect-alt { margin: 0; color: var(--muted); font-size: 12.5px; }
 .repo-connect-alt code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+  font-family: var(--font-mono); font-size: 12px;
   padding: 1px 5px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--ink);
 }
 .repo-connect-note { margin: 2px 0 0; font-size: 12px; }
@@ -1615,7 +1641,7 @@ button.sheet-action:last-child { border-bottom: 0; }
 .resume-command { width: 100%; box-sizing: border-box; }
 /* The device code the user types at github.com/login/device (status "waiting"). */
 .repo-connect-code {
-  align-self: flex-start; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  align-self: flex-start; font-family: var(--font-mono);
   font-size: 20px; font-weight: 700; letter-spacing: 3px; color: var(--ink);
   padding: 8px 14px; border-radius: var(--radius-md); border: 1px solid var(--line-strong);
   background: var(--surface-2); user-select: all;
@@ -2383,13 +2409,13 @@ button.template-card.is-featured .template-card-icon {
 .reveal-value {
   flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 6px 8px;
   border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2);
-  font-family: var(--mono, ui-monospace, monospace); font-size: 12px; color: var(--ink);
+  font-family: var(--font-mono); font-size: 12px; color: var(--ink);
 }
 .schedule-hint { margin: 8px 0 0; font-size: 13px; line-height: 1.35; }
 .schedule-hint.ok { color: var(--muted); }
 .schedule-hint.warn { color: var(--warn, var(--accent)); }
 /* 16px floor on the cron field too — same iOS focus-zoom rule as other inputs. */
-.schedule-cron-input { margin-top: 6px; font-family: var(--mono, ui-monospace, monospace); font-size: 16px; }
+.schedule-cron-input { margin-top: 6px; font-family: var(--font-mono); font-size: 16px; }
 
 /* Source setup sheet (in Automations): GitHub / Linear / Slack without leaving. */
 .wizard.wq-setup { max-width: 560px; }
@@ -2427,7 +2453,7 @@ button.template-card.is-featured .template-card-icon {
 .wq-cmd {
   display: block; font-size: 12px; padding: 8px 10px; border-radius: var(--radius-sm);
   border: 1px solid var(--line); background: var(--surface); color: var(--ink);
-  font-family: var(--mono, ui-monospace, monospace); overflow-x: auto;
+  font-family: var(--font-mono); overflow-x: auto;
 }
 .btn.ghost-link {
   border: 0; background: transparent; color: var(--muted); font-weight: 550;
@@ -2500,9 +2526,6 @@ a.queue-item:hover { border-color: var(--line-strong); background: var(--surface
    per-file actions, and the split (side-by-side) diff layout. */
 .changes-meta { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .changes-states, .changes-checks { display: inline-flex; gap: 6px; flex-wrap: wrap; }
-.changes-mode { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
-.changes-mode button { border: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 2px 8px; cursor: pointer; }
-.changes-mode button.active { background: var(--accent); color: var(--accent-contrast); }
 .changes-file-head { display: flex; align-items: center; gap: 6px; }
 .changes-file-open { flex: 1; display: flex; align-items: center; gap: 6px; background: transparent; border: 0; text-align: left; cursor: pointer; color: inherit; min-width: 0; }
 .changes-file-actions { display: inline-flex; gap: 4px; }
@@ -2511,9 +2534,12 @@ a.queue-item:hover { border-color: var(--line-strong); background: var(--surface
 .changes-dir-head { display: flex; align-items: center; gap: 4px; width: 100%; background: transparent; border: 0; color: var(--muted); font-size: 12px; cursor: pointer; padding: 2px 0; }
 .changes-dir-name { font-weight: 600; }
 .diff-viewer.diff-split .diff-row { display: grid; grid-template-columns: 1fr 1fr; }
-.diff-viewer.diff-split .diff-side { display: flex; gap: 4px; border-right: 1px solid var(--line); padding: 0 4px; white-space: pre; overflow-x: auto; }
-.diff-viewer.diff-split .diff-side.add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
-.diff-viewer.diff-split .diff-side.del { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.diff-viewer.diff-split .diff-side { display: flex; gap: 4px; border-right: 1px solid var(--line); padding: 0 4px; white-space: pre; overflow-x: auto; color: var(--ink); }
+.diff-viewer.diff-split .diff-side .diff-ln { min-width: 28px; flex: none; }
+.diff-viewer.diff-split .diff-side.add { background: var(--ok-soft); }
+.diff-viewer.diff-split .diff-side.add .diff-gutter { color: var(--ok); font-weight: var(--weight-semibold); }
+.diff-viewer.diff-split .diff-side.del { background: var(--danger-soft); }
+.diff-viewer.diff-split .diff-side.del .diff-gutter { color: var(--danger); font-weight: var(--weight-semibold); }
 .diff-viewer.diff-split .diff-side.empty { background: color-mix(in srgb, var(--line) 25%, transparent); }
 
 /* Run evidence / outcome reports (issue #153). */
@@ -2529,7 +2555,7 @@ a.queue-item:hover { border-color: var(--line-strong); background: var(--surface
 /* "Connect existing GitHub App" form (Automations → GitHub). */
 .ce-form { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius-md); padding: 12px; background: var(--surface-2); margin-top: 8px; }
 /* 16px floor — iOS Safari zooms the viewport on focus below that. */
-.ce-pem { font-family: var(--mono, ui-monospace, monospace); font-size: 16px; resize: vertical; }
+.ce-pem { font-family: var(--font-mono); font-size: 16px; resize: vertical; }
 .ce-file { font-size: 16px; color: var(--muted); }
 /* ---- Settings modal (redesigned: desktop two-pane / mobile drill-in) ----
    Replaces the old bottom-sheet Settings. Sits below .app-dialog (z 80) so a
@@ -2826,7 +2852,7 @@ a.queue-item:hover { border-color: var(--line-strong); background: var(--surface
 }
 .connect-command code {
   flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--ink);
+  font-family: var(--font-mono); font-size: 12.5px; color: var(--ink);
   scrollbar-width: none;
 }
 .connect-command code::-webkit-scrollbar { display: none; }
@@ -2874,7 +2900,7 @@ a.queue-item:hover { border-color: var(--line-strong); background: var(--surface
 .fork-progress-dialog { color: var(--ink); margin: auto; max-width: calc(100% - var(--space-8)); }
 .fork-progress-dialog::backdrop { background: var(--overlay); }
 .app-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-textarea.picker-search { resize: vertical; font-family: ui-monospace, monospace; }
+textarea.picker-search { resize: vertical; font-family: var(--font-mono); }
 
 /* ---- Terminal ---- */
 .term-btn { display: inline-flex; align-items: center; justify-content: center; }
@@ -3007,7 +3033,7 @@ textarea.picker-search { resize: vertical; font-family: ui-monospace, monospace;
 }
 .term-tool:active { background: var(--surface-3); }
 .term-tool.is-active { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
-.term-tool-ctrl { font-family: ui-monospace, monospace; font-size: 14px; font-weight: 600; }
+.term-tool-ctrl { font-family: var(--font-mono); font-size: 14px; font-weight: 600; }
 .term-tool-arrows { display: flex; align-items: center; gap: 6px; }
 
 /* Shared key chip — the ctrl sheet's command grid. */
@@ -3015,7 +3041,7 @@ textarea.picker-search { resize: vertical; font-family: ui-monospace, monospace;
   flex: 0 0 auto; min-width: 42px; height: 38px; padding: 0 12px;
   border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
   background: var(--surface-2); color: var(--ink);
-  font-family: ui-monospace, monospace; font-size: 14px; font-weight: 600;
+  font-family: var(--font-mono); font-size: 14px; font-weight: 600;
   touch-action: manipulation; user-select: none;
 }
 .term-key:active { background: var(--surface-3); }
@@ -3084,7 +3110,7 @@ textarea.picker-search { resize: vertical; font-family: ui-monospace, monospace;
   max-width: 46vw; height: 34px; padding: 0 12px;
   border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
   background: var(--surface-2); color: var(--ink);
-  font-family: ui-monospace, monospace; font-size: 13px; font-weight: 600;
+  font-family: var(--font-mono); font-size: 13px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   touch-action: manipulation; user-select: none;
 }
@@ -3394,7 +3420,7 @@ p.setup-note .btn.link { min-height: 44px; margin-block: calc((1lh - 44px) / 2);
 .changes-file-head { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; padding: 4px 2px; cursor: pointer; color: inherit; text-align: left; font: inherit; }
 .changes-file-head:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: var(--radius-sm); }
 .changes-file-glyph { width: 1em; font-weight: 700; opacity: 0.8; }
-.changes-file-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 12px; }
+.changes-file-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 12px; }
 .changes-file.status-added .changes-file-glyph { color: var(--add); }
 .changes-file.status-deleted .changes-file-glyph { color: var(--del); }
 .changes-binary { font-size: 12px; opacity: 0.6; padding: 4px 2px; }
@@ -3403,10 +3429,10 @@ p.setup-note .btn.link { min-height: 44px; margin-block: calc((1lh - 44px) / 2);
 .changes-actions { display: flex; align-items: center; gap: 6px; }
 .changes-history-toggle { font-size: 12px; padding: 4px 8px; background: none; border: 1px solid var(--line); border-radius: var(--radius-sm); color: inherit; cursor: pointer; }
 .changes-history-toggle:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-.changes-total { margin-left: 8px; font-weight: 500; font-family: ui-monospace, monospace; font-size: 12px; }
+.changes-total { margin-left: 8px; font-weight: 500; font-family: var(--font-mono); font-size: 12px; }
 .changes-total .add, .changes-file-stat .add { color: var(--add); }
 .changes-total .del, .changes-file-stat .del { color: var(--del); }
-.changes-file-stat { margin-left: auto; font-family: ui-monospace, monospace; font-size: 12px; display: inline-flex; gap: 6px; }
+.changes-file-stat { margin-left: auto; font-family: var(--font-mono); font-size: 12px; display: inline-flex; gap: 6px; }
 .changes-timeline { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 2px; }
 .changes-cp { display: flex; align-items: center; gap: 8px; padding: 3px 2px; }
 .changes-cp-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }

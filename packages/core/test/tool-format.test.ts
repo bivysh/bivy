@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Petter André Sjulstad
 import { describe, it, expect } from "vitest";
-import { diffOps, compactDiffOps, editHunks, formatTool, toolGroupSummary, toolRowLabel } from "../src/tool-format.js";
+import { diffOps, compactDiffOps, editHunks, formatTool, inlineDiffSegments, toolGroupSummary, toolRowLabel } from "../src/tool-format.js";
 
 describe("diffOps", () => {
   it("marks added, removed, and context lines", () => {
@@ -18,6 +18,38 @@ describe("diffOps", () => {
     const ops = diffOps("", "x\ny");
     expect(ops.filter((o) => o.type === "add")).toHaveLength(2);
     expect(ops.some((o) => o.type === "del")).toBe(false);
+  });
+
+  it("diffs localized edits inside large (>1000-line) files via Myers", () => {
+    const base = Array.from({ length: 1200 }, (_, i) => `line ${i}`);
+    const next = [...base];
+    next[600] = "line 600 edited";
+    const ops = diffOps(base.join("\n"), next.join("\n"));
+    expect(ops.filter((o) => o.type === "del")).toEqual([{ type: "del", text: "line 600" }]);
+    expect(ops.filter((o) => o.type === "add")).toEqual([{ type: "add", text: "line 600 edited" }]);
+    expect(ops.filter((o) => o.type === "ctx")).toHaveLength(1199);
+  });
+});
+
+describe("inlineDiffSegments", () => {
+  it("highlights only the changed middle span on similar lines", () => {
+    const res = inlineDiffSegments("const count = 10;", "const count = 42;");
+    expect(res).toEqual({
+      oldSegs: [
+        { text: "const count = ", changed: false },
+        { text: "10", changed: true },
+        { text: ";", changed: false },
+      ],
+      newSegs: [
+        { text: "const count = ", changed: false },
+        { text: "42", changed: true },
+        { text: ";", changed: false },
+      ],
+    });
+  });
+
+  it("returns null for completely unrelated lines", () => {
+    expect(inlineDiffSegments("alpha", "zzzzz")).toBeNull();
   });
 });
 

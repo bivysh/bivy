@@ -14,26 +14,29 @@
   color-scheme: light;
 
   /* ---- Core surfaces & text (neutral) ----
-     Workbench palette: warm off-white light and green-tinted near-black dark,
-     separated by hairlines rather than fills. The chrome stays monochrome. */
-  --bg: #f7f7f5;
-  --surface: #f7f7f5;
-  --surface-2: #eeeeeb;
-  --surface-3: #e4e4e0;
+     Workbench palette: warm alabaster canvas (--bg) with lifted white surfaces
+     (--surface) in light mode, and deep slate canvas (--bg) with stepped dark
+     surfaces (--surface / --surface-2 / --surface-3) in dark mode. */
+  --bg: #f5f5f2;
+  --surface: #ffffff;
+  --surface-2: #efefeb;
+  --surface-3: #e6e6e1;
   --ink: #111316;
-  --muted: #5d626a;
-  --line: #e0e0dc;
-  --line-strong: #c6c7c3;
+  --muted: #5a5f67;
+  --line: #dfdfd9;
+  --line-strong: #c2c3bc;
+  --hover-bg: color-mix(in srgb, var(--ink) 5%, transparent);
+  --rim-top: none;
   --overlay: rgba(17, 19, 22, 0.42);
   --overlay-strong: rgba(17, 19, 22, 0.8);
 
   /* ---- Accent: the ink itself. Primary actions are inverted (ink fill, paper
      text), so color is left to status and diffs. ---- */
   --accent: #111316;
-  --accent-contrast: #f7f7f5;
+  --accent-contrast: #f5f5f2;
   --accent-hover: #2a2e34;
   --accent-active: color-mix(in srgb, var(--accent), #fff 18%);
-  --accent-soft: #e4e4e0;
+  --accent-soft: #e6e6e1;
 
   /* ---- Spark: the one warm color. Alive things only (running agent, focus,
      the mark). Text-safe on --bg in both themes. ---- */
@@ -42,13 +45,13 @@
 
   /* ---- Status ---- */
   --danger: #c22a22;   --danger-soft: #f6e1df;   --danger-contrast: #ffffff;
-  --ok: #2f8052;
-  --merged: #6f5aa8;
+  --ok: #267349;       --ok-soft: color-mix(in srgb, var(--ok) 13%, var(--bg));
+  --merged: #6f5aa8;   --merged-soft: color-mix(in srgb, var(--merged) 14%, var(--bg));
   /* A run that finished while you weren't looking — its own signal, deliberately
      not accent (working) / danger (needs input) / ok / merged, so
-     "something's ready" reads at a glance. */
-  --unseen: #a07013;
-  --unseen-contrast: #111111;
+     "something's ready" reads at a glance. Meets WCAG AA on --bg and --warn-soft. */
+  --unseen: #8a5b00;
+  --unseen-contrast: #ffffff;
 
   /* ---- Per-source hues for session/run marks (see packages/web sessionSource).
      Kept clear of the status palette above so a source is never mistaken for an
@@ -63,8 +66,8 @@
   --annotate-halo: #ffffff;
 
   /* ---- Terminal text selection ---- */
-  --term-selection: rgba(119, 141, 91, 0.30);
-  --term-selection-inactive: rgba(119, 141, 91, 0.18);
+  --term-selection: rgba(180, 71, 12, 0.22);
+  --term-selection-inactive: rgba(180, 71, 12, 0.12);
 
   /* ---- Syntax highlighting ---- */
   --syntax-comment: #6a737d; --syntax-keyword: #d73a49; --syntax-string: #032f62;
@@ -81,10 +84,11 @@
   --font-serif: "Newsreader", Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
 
   /* Dense workbench scale: chrome at 12–13px, prose at 14px. */
-  --text-xs: 11px;   --lh-xs: 16px;
-  --text-sm: 12px;   --lh-sm: 17px;
-  --text-base: 13px; --lh-base: 20px;
-  --text-md: 15px;   --lh-md: 22px;
+  --text-xs: 11px;    --lh-xs: 16px;
+  --text-sm: 12px;    --lh-sm: 17px;
+  --text-base: 13px;  --lh-base: 20px;
+  --text-prose: 14px; --lh-prose: 22px;
+  --text-md: 15px;    --lh-md: 22px;
   --text-lg: 16px;   --lh-lg: 24px;
   --text-xl: 18px;   --lh-xl: 26px;
   --text-2xl: 24px;  --lh-2xl: 32px;
@@ -112,10 +116,10 @@
   --radius-full: 999px;
 
   /* ---- Elevation ---- */
-  --shadow-sm: 0 1px 3px rgba(40, 45, 36, 0.06);
-  --shadow-md: 0 4px 16px rgba(40, 45, 36, 0.08);
-  --shadow-lg: 0 12px 32px rgba(40, 45, 36, 0.12);
-  --shadow-xl: 0 24px 70px rgba(40, 45, 36, 0.16);
+  --shadow-sm: 0 1px 3px rgba(17, 19, 22, 0.06);
+  --shadow-md: 0 4px 16px rgba(17, 19, 22, 0.08);
+  --shadow-lg: 0 12px 32px rgba(17, 19, 22, 0.12);
+  --shadow-xl: 0 24px 70px rgba(17, 19, 22, 0.16);
 
   /* ---- Motion ---- */
   --dur-fast: 120ms;
@@ -152,7 +156,7 @@
      definition (they only "worked" via an inline var(--x, #fallback)). Defined
      here so the fallback is never load-bearing and the value is consistent
      everywhere the name appears. Prefer the canonical name on the right. ==== */
-  --warn: #a07013;            --warn-soft: #f4ead2;
+  --warn: #8a5b00;            --warn-soft: #f5ead4;
   --err: var(--danger);
   --add: var(--ok);           /* diff addition */
   --del: var(--danger);       /* diff deletion */
@@ -166,25 +170,27 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0d1015; --surface: #0d1015; --surface-2: #151921; --surface-3: #1e232c;
-  --ink: #e9ecf1; --muted: #959cab; --line: #1f242d; --line-strong: #343a45;
+  --bg: #0b0e13; --surface: #12161f; --surface-2: #181d28; --surface-3: #212736;
+  --ink: #e9ecf1; --muted: #959cab; --line: #232a38; --line-strong: #374054;
+  --hover-bg: color-mix(in srgb, var(--ink) 6%, transparent);
+  --rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --overlay: rgba(0, 0, 0, 0.66); --overlay-strong: rgba(0, 0, 0, 0.82);
-  --accent: #e9ecf1; --accent-contrast: #0d1015; --accent-hover: #cdd2da;
-  --danger: #ef625d; --danger-soft: #3a1d1c; --danger-contrast: #0b0d0b; --ok: #54b879; --merged: #a28fe1;
+  --accent: #e9ecf1; --accent-contrast: #0b0e13; --accent-hover: #cdd2da;
+  --danger: #ef625d; --danger-soft: #3a1d1c; --danger-contrast: #0b0d0b; --ok: #54b879; --ok-soft: color-mix(in srgb, var(--ok) 15%, var(--bg)); --merged: #a28fe1; --merged-soft: color-mix(in srgb, var(--merged) 16%, var(--bg));
   --unseen: #d6a038; --unseen-contrast: #0b0d0b;
   --warn: #d6a038;
   --s-github: #d7dde3; --s-slack: #d68ce6; --s-linear: #a5adf5; --s-schedule: #4bc4de;
   --s-webhook: #b79bf7; --s-manual: #f0a45a; --s-cli: #adc58f; --s-app: #b2c69a;
-  --term-selection: rgba(178, 198, 154, 0.30); --term-selection-inactive: rgba(178, 198, 154, 0.18);
+  --term-selection: rgba(255, 157, 87, 0.24); --term-selection-inactive: rgba(255, 157, 87, 0.14);
   --syntax-comment: #8b949e; --syntax-keyword: #ff7b72; --syntax-string: #a5d6ff;
   --syntax-number: #79c0ff; --syntax-title: #d2a8ff; --syntax-type: #ffa657;
   --syntax-name: #7ee787; --syntax-deletion: #ffdcd7; --syntax-addition: #85e89d;
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.20);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.24);
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.28);
-  --shadow-xl: 0 24px 70px rgba(0, 0, 0, 0.32);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.24);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.34);
+  --shadow-xl: 0 24px 70px rgba(0, 0, 0, 0.42);
 
-  --accent-soft: #1e232c;
+  --accent-soft: #212736;
   --signal: #ff9d57;
   --warn-soft: #33291a;
 }
@@ -192,28 +198,30 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --bg: #0d1015; --surface: #0d1015; --surface-2: #151921; --surface-3: #1e232c;
-  --ink: #e9ecf1; --muted: #959cab; --line: #1f242d; --line-strong: #343a45;
-  --overlay: rgba(0, 0, 0, 0.66); --overlay-strong: rgba(0, 0, 0, 0.82);
-  --accent: #e9ecf1; --accent-contrast: #0d1015; --accent-hover: #cdd2da;
-  --danger: #ef625d; --danger-soft: #3a1d1c; --danger-contrast: #0b0d0b; --ok: #54b879; --merged: #a28fe1;
-  --unseen: #d6a038; --unseen-contrast: #0b0d0b;
-  --warn: #d6a038;
+    --bg: #0b0e13; --surface: #12161f; --surface-2: #181d28; --surface-3: #212736;
+    --ink: #e9ecf1; --muted: #959cab; --line: #232a38; --line-strong: #374054;
+    --hover-bg: color-mix(in srgb, var(--ink) 6%, transparent);
+    --rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --overlay: rgba(0, 0, 0, 0.66); --overlay-strong: rgba(0, 0, 0, 0.82);
+    --accent: #e9ecf1; --accent-contrast: #0b0e13; --accent-hover: #cdd2da;
+    --danger: #ef625d; --danger-soft: #3a1d1c; --danger-contrast: #0b0d0b; --ok: #54b879; --ok-soft: color-mix(in srgb, var(--ok) 15%, var(--bg)); --merged: #a28fe1; --merged-soft: color-mix(in srgb, var(--merged) 16%, var(--bg));
+    --unseen: #d6a038; --unseen-contrast: #0b0d0b;
+    --warn: #d6a038;
     --s-github: #d7dde3; --s-slack: #d68ce6; --s-linear: #a5adf5; --s-schedule: #4bc4de;
     --s-webhook: #b79bf7; --s-manual: #f0a45a; --s-cli: #adc58f; --s-app: #b2c69a;
-    --term-selection: rgba(178, 198, 154, 0.30); --term-selection-inactive: rgba(178, 198, 154, 0.18);
-  --syntax-comment: #8b949e; --syntax-keyword: #ff7b72; --syntax-string: #a5d6ff;
-  --syntax-number: #79c0ff; --syntax-title: #d2a8ff; --syntax-type: #ffa657;
-  --syntax-name: #7ee787; --syntax-deletion: #ffdcd7; --syntax-addition: #85e89d;
-    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.20);
-    --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.24);
-    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.28);
-    --shadow-xl: 0 24px 70px rgba(0, 0, 0, 0.32);
+    --term-selection: rgba(255, 157, 87, 0.24); --term-selection-inactive: rgba(255, 157, 87, 0.14);
+    --syntax-comment: #8b949e; --syntax-keyword: #ff7b72; --syntax-string: #a5d6ff;
+    --syntax-number: #79c0ff; --syntax-title: #d2a8ff; --syntax-type: #ffa657;
+    --syntax-name: #7ee787; --syntax-deletion: #ffdcd7; --syntax-addition: #85e89d;
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.24);
+    --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.28);
+    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.34);
+    --shadow-xl: 0 24px 70px rgba(0, 0, 0, 0.42);
 
-  --accent-soft: #1e232c;
-  --signal: #ff9d57;
-  --warn-soft: #33291a;
-}
+    --accent-soft: #212736;
+    --signal: #ff9d57;
+    --warn-soft: #33291a;
+  }
 }
 
 /* ---- Machine theme: the palette of the desktop the node runs on (Omarchy's
@@ -261,12 +269,13 @@
    scale moves, so every component follows without its own override. */
 @media (pointer: coarse) {
   :root {
-    --text-xs: 12px;   --lh-xs: 16px;
-    --text-sm: 13px;   --lh-sm: 18px;
-    --text-base: 15px; --lh-base: 22px;
-    --text-md: 16px;   --lh-md: 24px;
-    --text-lg: 17px;   --lh-lg: 24px;
-    --text-xl: 20px;   --lh-xl: 28px;
+    --text-xs: 12px;    --lh-xs: 16px;
+    --text-sm: 13px;    --lh-sm: 18px;
+    --text-base: 15px;  --lh-base: 22px;
+    --text-prose: 15px; --lh-prose: 24px;
+    --text-md: 16px;    --lh-md: 24px;
+    --text-lg: 17px;    --lh-lg: 24px;
+    --text-xl: 20px;    --lh-xl: 28px;
   }
 }
 
@@ -385,8 +394,8 @@ section > .lede { color: var(--muted); font-size: var(--text-sm); margin: 0 0 va
 /* solid */
 .badge[data-variant="solid"] { border-color: transparent; color: var(--accent-contrast); }
 .badge[data-variant="solid"][data-tone="accent"] { background: var(--accent); }
-.badge[data-variant="solid"][data-tone="ok"]     { background: var(--ok); color: #fff; }
-.badge[data-variant="solid"][data-tone="danger"] { background: var(--danger); color: #fff; }
+.badge[data-variant="solid"][data-tone="ok"]     { background: var(--ok); color: var(--accent-contrast); }
+.badge[data-variant="solid"][data-tone="danger"] { background: var(--danger); color: var(--danger-contrast); }
 
 /* --- Status dot: one dot, driven by data-status. Replaces session-dot/mark-badge/run-dot/node-dot. --- */
 @keyframes dot-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.55; } }

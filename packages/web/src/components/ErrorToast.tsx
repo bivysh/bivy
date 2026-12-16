@@ -55,7 +55,7 @@ export function ErrorToast() {
         {showAccountExtension() && errorActions.length > 0 && <div className="error-toast-actions">
           {errorActions.map((action) => <button
             key={action.id}
-            className={`btn small${action.kind === "primary" ? " primary" : ""}`}
+            className={`btn sm${action.kind === "primary" ? " primary" : ""}`}
             type="button"
             disabled={accountAction.busy !== null}
             onClick={() => accountAction.run(action)}

@@ -38,9 +38,10 @@ const SCAN_FILES = [];
 // tokens.css means a second source of truth — the exact drift we're preventing.
 const PALETTE_TOKENS = [
   "bg", "surface", "surface-2", "surface-3",
-  "ink", "muted", "line", "line-strong", "overlay",
+  "ink", "muted", "line", "line-strong", "hover-bg", "rim-top", "overlay",
   "accent", "accent-contrast", "accent-hover", "accent-active", "accent-soft",
-  "danger", "danger-soft", "ok", "merged", "unseen",
+  "signal", "signal-soft", "focus-ring",
+  "danger", "danger-soft", "ok", "ok-soft", "merged", "merged-soft", "unseen", "warn", "warn-soft",
   "s-github", "s-slack", "s-linear", "s-schedule", "s-webhook", "s-manual", "s-cli", "s-app",
 ];
 const declRe = new RegExp(`--(${PALETTE_TOKENS.join("|")})\\s*:`, "g");
@@ -85,6 +86,7 @@ const RETIRED_CLASSES = [
   "next-step", "next-step-ok", "next-step-actions", // in-session "next step" cards (automate, notifications) removed
   "focus-view-btn", "focus-view-label", // Focus view removed: a turn's work folds into one line (TurnWork)
   "import-session-hint", // → .picker-empty
+  "changes-mode", // → canonical .segmented / .seg-btn
 ];
 const retiredClassRe = new RegExp(`(?:\\.|className[^\\n]*[\\"'\\x60 {])(${RETIRED_CLASSES.join("|")})(?=[\\s.\\"'\\x60}:])`, "g");
 // Retired selector shapes that are not a single class name.

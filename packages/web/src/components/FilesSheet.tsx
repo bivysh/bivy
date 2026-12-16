@@ -317,9 +317,9 @@ export function FilesSheet({ sessionId, onClose, docked, refreshKey = 0, openFil
           {git && (
             <div className="files-toolbar">
               <span className="files-toolbar-meta">{changes === 0 ? "No uncommitted changes" : `${changes} uncommitted change${changes === 1 ? "" : "s"}`}</span>
-              <div className="changes-mode" role="group" aria-label="Which files to show">
-                <button type="button" className={changedOnly ? "" : "active"} aria-pressed={!changedOnly} onClick={() => setChangedOnly(false)}>All</button>
-                <button type="button" className={changedOnly ? "active" : ""} aria-pressed={changedOnly} onClick={() => setChangedOnly(true)}>Changed</button>
+              <div className="segmented" role="group" aria-label="Which files to show">
+                <button type="button" className="seg-btn" aria-pressed={!changedOnly} onClick={() => setChangedOnly(false)}>All</button>
+                <button type="button" className="seg-btn" aria-pressed={changedOnly} onClick={() => setChangedOnly(true)}>Changed</button>
               </div>
             </div>
           )}
