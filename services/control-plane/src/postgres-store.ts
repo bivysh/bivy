@@ -1620,7 +1620,7 @@ export class PostgresStore implements ControlPlaneStore {
 
   async listAccountSessions(accountId: string): Promise<SessionIndexEntry[]> {
     const { rows } = await this.query(
-      `SELECT si.* FROM session_index si WHERE si.account_id = $1 AND NOT EXISTS (SELECT 1 FROM session_correlation sc WHERE sc.account_id = si.account_id AND sc.session_id = si.session_id AND sc.deleted = true) ORDER BY si.updated_at DESC`,
+      `SELECT * FROM session_index WHERE account_id = $1 AND session_id NOT IN (SELECT session_id FROM session_correlation WHERE account_id = $1 AND deleted = true) ORDER BY updated_at DESC`,
       [accountId],
     );
     return rows.map((row: any) => ({
@@ -1638,7 +1638,7 @@ export class PostgresStore implements ControlPlaneStore {
 
   async listNodeSessions(accountId: string, nodeId: string): Promise<SessionIndexEntry[]> {
     const { rows } = await this.query(
-      `SELECT si.* FROM session_index si WHERE si.account_id = $1 AND si.node_id = $2 AND NOT EXISTS (SELECT 1 FROM session_correlation sc WHERE sc.account_id = si.account_id AND sc.session_id = si.session_id AND sc.deleted = true) ORDER BY si.updated_at DESC`,
+      `SELECT * FROM session_index WHERE account_id = $1 AND node_id = $2 AND session_id NOT IN (SELECT session_id FROM session_correlation WHERE account_id = $1 AND deleted = true) ORDER BY updated_at DESC`,
       [accountId, nodeId],
     );
     return rows.map((row: any) => ({
