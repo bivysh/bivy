@@ -9,7 +9,7 @@ const MAX_QUEUED_BYTES = 8 * 1024 * 1024;
 /** Pipelined pages in flight simultaneously — cuts large transcript/attachment
  *  delivery latency by ~4× over mobile/high-RTT links while keeping relay frame
  *  bursts tightly bounded. */
-const TRANSFER_WINDOW = 4;
+const TRANSFER_WINDOW = 2;
 
 interface Offer { id: string; bytes: number; key: string; iv: string; pageBytes: number; encoding?: "gzip" }
 

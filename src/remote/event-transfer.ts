@@ -43,7 +43,7 @@ export class EventTransferStore {
     let body: Buffer = raw;
     let encoding: "gzip" | undefined;
     if (this.compress) {
-      const compressed = gzipSync(raw, { level: 6 });
+      const compressed = gzipSync(raw, { level: 1 });
       if (compressed.length < raw.length) {
         body = compressed;
         encoding = "gzip";

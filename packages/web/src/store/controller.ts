@@ -2301,21 +2301,36 @@ export class AppController {
     void this.seedAndOpenSession(sessionId, path, seq);
   }
 
-  /** Preload the persisted transcript, then open the session echoing its cursor. */
+  /** Preload the persisted transcript, then open the session echoing its cursor.
+   *  Never blocks `session.open` behind a slow/busy IndexedDB read beyond 25 ms:
+   *  on a fast hit (~2 ms) the cursor rides on `session.open`; on a slow read
+   *  `session.open` goes out immediately while the cache still paints if it
+   *  beats the network response. */
   private async seedAndOpenSession(sessionId: string, path: string | undefined, seq: number): Promise<void> {
-    try {
-      const cached = await this.transcriptCache.get(sessionId);
-      // A slow disk read must not clobber a session the user already switched away from.
-      if (cached && seq === this.openSessionSeq && this.store.getState().activeSession.activeSessionId === sessionId) {
-        // Restore real attachment bytes before seeding, so the seeded transcript
-        // shows them instead of the node's plain-text placeholder.
-        this.store.restoreAttachments(cached.attachments);
-        this.store.seedHistory(sessionId, cached.messages, cached.count, cached.historyHash);
-      }
-    } catch {
-      /* cache miss / unavailable — fall through to a full history request */
+    const stillActive = () => seq === this.openSessionSeq && this.store.getState().activeSession.activeSessionId === sessionId;
+    const applyCached = (cached: Awaited<ReturnType<TranscriptCache["get"]>>) => {
+      if (!cached || !stillActive()) return;
+      this.store.restoreAttachments(cached.attachments);
+      this.store.seedHistory(sessionId, cached.messages, cached.count, cached.historyHash);
+    };
+
+    const cacheRead = this.transcriptCache.get(sessionId).catch(() => null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timed = await Promise.race([
+      cacheRead.then((cached) => ({ kind: "cache" as const, cached })),
+      new Promise<{ kind: "timeout" }>((resolve) => { timer = setTimeout(() => resolve({ kind: "timeout" }), 25); }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+
+    if (timed.kind === "cache") {
+      applyCached(timed.cached);
+    } else {
+      // Cache took > 25 ms: fire session.open now and still paint from cache if
+      // it resolves before canonical history lands.
+      void cacheRead.then(applyCached);
     }
-    if (seq !== this.openSessionSeq || this.store.getState().activeSession.activeSessionId !== sessionId) return;
+
+    if (!stillActive()) return;
     const cursor = this.store.getHistoryCursor(sessionId);
     this.send({ kind: "session.open", requestId: requestId(), sessionId, path, ...cursor });
   }

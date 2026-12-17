@@ -759,9 +759,18 @@ export function App() {
   // Approval/question cards render inline in the active session's chat scroll.
   // Keep these hooks before the auth gate so every render calls hooks in the
   // same order, including the sign-in → app-shell transition.
-  const activeApprovals = state.activeSession.approvals.filter((a) => !a.sessionId || a.sessionId === state.activeSession.activeSessionId);
-  const activeQuestions = state.activeSession.questions.filter((q) => !q.sessionId || q.sessionId === state.activeSession.activeSessionId);
-  const activeTurnAttention = state.activeSession.turnAttentions.find((a) => a.sessionId === state.activeSession.activeSessionId);
+  const activeApprovals = useMemo(
+    () => state.activeSession.approvals.filter((a) => !a.sessionId || a.sessionId === state.activeSession.activeSessionId),
+    [state.activeSession.approvals, state.activeSession.activeSessionId],
+  );
+  const activeQuestions = useMemo(
+    () => state.activeSession.questions.filter((q) => !q.sessionId || q.sessionId === state.activeSession.activeSessionId),
+    [state.activeSession.questions, state.activeSession.activeSessionId],
+  );
+  const activeTurnAttention = useMemo(
+    () => state.activeSession.turnAttentions.find((a) => a.sessionId === state.activeSession.activeSessionId),
+    [state.activeSession.turnAttentions, state.activeSession.activeSessionId],
+  );
   // The agent asking for something lives in the chat: bring it back into view.
   const needsAnswer = activeApprovals.length + activeQuestions.length + (activeTurnAttention ? 1 : 0);
   useEffect(() => { if (needsAnswer > 0) setChangesView(false); }, [needsAnswer]);
@@ -771,6 +780,56 @@ export function App() {
     if (!attentionKey) return;
     requestAnimationFrame(() => attentionFooterRef.current?.querySelector<HTMLElement>("[data-attention-card]")?.focus());
   }, [attentionKey]);
+
+  // Keep header/footer element identities stable across unrelated App renders so
+  // memo(ChatView) and its auto-follow useLayoutEffect skip redundant work.
+  const activeLaunchProgress = activeSession?.launchProgress;
+  const activePendingLaunch = activeSession?.pendingLaunch;
+  const activeRowSessionId = activeSession?.sessionId;
+  const chatHeader = useMemo(
+    () => activeLaunchProgress && activeRowSessionId ? (
+      <SessionLaunchProgressView
+        progress={activeLaunchProgress}
+        onChooseModel={model => controller.chooseLaunchModel(activeRowSessionId, model)}
+        onRefreshModels={() => controller.refreshLaunchModels(activeRowSessionId)}
+        onSetupCredentials={async () => {
+          try {
+            await controller.setupManagedCredentials();
+          } catch (error) {
+            controller.store.setError(error instanceof Error ? error.message : String(error));
+          }
+        }}
+        onRetryLaunch={activePendingLaunch ? async () => {
+          try {
+            await controller.retryPendingLaunch(activeRowSessionId);
+          } catch (error) {
+            controller.store.setError(error instanceof Error ? error.message : String(error));
+          }
+        } : undefined}
+      />
+    ) : undefined,
+    [activeLaunchProgress, activePendingLaunch, activeRowSessionId],
+  );
+  const chatFooter = useMemo(
+    () => (
+      <div className="attention-footer" ref={attentionFooterRef} role="region" aria-live="polite" aria-label="Agent needs your response">
+        <ApprovalStack approvals={activeApprovals} onResolve={(id, ok, remember) => controller.resolveApproval(id, ok, remember)} />
+        <QuestionStack
+          questions={activeQuestions}
+          onAnswer={(id, sessionId, answers) => controller.answerQuestion(id, sessionId, answers)}
+          onCancel={(id, sessionId) => controller.cancelQuestion(id, sessionId)}
+          onRunInTerminal={runInTerminal}
+        />
+        {activeTurnAttention && (
+          <TurnAttentionCard
+            attention={activeTurnAttention}
+            onResolve={(sessionId, action) => controller.resolveTurnAttention(sessionId, action)}
+          />
+        )}
+      </div>
+    ),
+    [activeApprovals, activeQuestions, activeTurnAttention, runInTerminal],
+  );
 
   // Auth/setup gates, derived from reactive store fields (not read live off
   // localStorage) so signing in swaps the sign-in screen for the app shell the
@@ -1242,42 +1301,8 @@ export function App() {
               onAction={runCommand}
               authAction={authAction}
               onOpenFile={activeSession && !needsNode ? openFileAt : undefined}
-              header={activeSession?.launchProgress ? <SessionLaunchProgressView
-                progress={activeSession.launchProgress}
-                onChooseModel={model => controller.chooseLaunchModel(activeSession.sessionId, model)}
-                onRefreshModels={() => controller.refreshLaunchModels(activeSession.sessionId)}
-                onSetupCredentials={async () => {
-                  try {
-                    await controller.setupManagedCredentials();
-                  } catch (error) {
-                    controller.store.setError(error instanceof Error ? error.message : String(error));
-                  }
-                }}
-                onRetryLaunch={activeSession.pendingLaunch ? async () => {
-                  try {
-                    await controller.retryPendingLaunch(activeSession.sessionId);
-                  } catch (error) {
-                    controller.store.setError(error instanceof Error ? error.message : String(error));
-                  }
-                } : undefined}
-              /> : undefined}
-              footer={
-                <div className="attention-footer" ref={attentionFooterRef} role="region" aria-live="polite" aria-label="Agent needs your response">
-                  <ApprovalStack approvals={activeApprovals} onResolve={(id, ok, remember) => controller.resolveApproval(id, ok, remember)} />
-                  <QuestionStack
-                    questions={activeQuestions}
-                    onAnswer={(id, sessionId, answers) => controller.answerQuestion(id, sessionId, answers)}
-                    onCancel={(id, sessionId) => controller.cancelQuestion(id, sessionId)}
-                    onRunInTerminal={runInTerminal}
-                  />
-                  {activeTurnAttention && (
-                    <TurnAttentionCard
-                      attention={activeTurnAttention}
-                      onResolve={(sessionId, action) => controller.resolveTurnAttention(sessionId, action)}
-                    />
-                  )}
-                </div>
-              }
+              header={chatHeader}
+              footer={chatFooter}
             />
 
 
