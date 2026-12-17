@@ -99,6 +99,9 @@ for (const theme of themes) {
     await page.getByRole("button", { name: "Copy share link", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: /Shared · 1 link until/ })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Link to Website and invoice editor" })).toHaveValue("https://random.preview.example.net/__bivy/open#shared");
+    await page.getByRole("button", { name: "QR code" }).click();
+    await expect(page.getByRole("img", { name: "QR code for Website and invoice editor" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`apps-copied-${theme}.png`), fullPage: true });
     // Stopping ends the links only, after saying so.

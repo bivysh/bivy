@@ -80,6 +80,10 @@
   --annotate: #ff2d78;
   --annotate-halo: #ffffff;
 
+  /* ---- QR codes: always dark modules on white quiet zone for camera optics. ---- */
+  --qr-bg: #ffffff;
+  --qr-fg: #111316;
+
   /* ---- Terminal text selection ---- */
   --term-selection: rgba(180, 71, 12, 0.22);
   --term-selection-inactive: rgba(180, 71, 12, 0.12);

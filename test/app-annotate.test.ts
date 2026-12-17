@@ -18,15 +18,17 @@ const INK = [0xff, 0x2d, 0x78];
 const HALO = [0xff, 0xff, 0xff];
 
 test("marks are composited in page coordinates, scaled to the picture, over a halo", () => {
-  // A pen stroke and a box, drawn scrolled 100px down, on a 2× picture.
+  // A pen stroke, a box, and a straight line, drawn scrolled 100px down, on a 2× picture.
   const png = composite(black(200, 200), [
     { tool: "pen", points: [[10, 110], [90, 110]] },
     { tool: "box", points: [[20, 130], [80, 170]] },
+    { tool: "line", points: [[10, 190], [90, 190]] },
   ], { scale: 2, offset: { x: 0, y: 100 } });
   assert.deepEqual(pixel(png, 100, 20), INK); // pen: (50,110) → (100,20)
   assert.deepEqual(pixel(png, 100, 25), HALO); // just outside the 4px mark: its halo
   assert.deepEqual(pixel(png, 100, 60), INK); // box top edge at y=130 → 60
   assert.deepEqual(pixel(png, 100, 100), [0, 0, 0]); // a box is an outline, not a fill
+  assert.deepEqual(pixel(png, 100, 180), INK); // line midpoint: (50,190) → (100,180)
   assert.deepEqual(pixel(png, 190, 190), [0, 0, 0]);
   assert.throws(() => readStrokes([{ tool: "laser", points: [[0, 0]] }]), /Invalid mark/);
   assert.throws(() => readStrokes([]), /at least one/);
@@ -35,19 +37,20 @@ test("marks are composited in page coordinates, scaled to the picture, over a ha
 test("several notes wear their numbers in the picture, where each one starts", () => {
   const notes = readNotes([
     { n: 1, words: "  Too small  ", selectors: ["#buy", 42, "x".repeat(400)], strokes: [{ tool: "box", points: [[40, 40], [90, 70]] }] },
-    { n: 2, words: "Misaligned", strokes: [{ tool: "pen", points: [[40, 140], [160, 140]] }] },
+    { n: 2, words: "Misaligned", strokes: [{ tool: "line", points: [[160, 140], [40, 140]] }] },
   ]);
   assert.deepEqual(notes.map((note) => [note.n, note.words, note.selectors]), [[1, "Too small", ["#buy"]], [2, "Misaligned", []]]);
-  assert.deepEqual(notes.map(noteAnchor), [{ x: 40, y: 40 }, { x: 40, y: 140 }]);
+  // Box anchors at top-left; line anchors at its start point.
+  assert.deepEqual(notes.map(noteAnchor), [{ x: 40, y: 40 }, { x: 160, y: 140 }]);
   const badges = notes.map((note) => ({ n: note.n, ...noteAnchor(note) }));
   const png = composite(black(200, 200), notes.flatMap((note) => note.strokes), { scale: 1 }, badges);
   // A pill of ink centred on each anchor, with the digit cut out of it in halo.
   assert.deepEqual(pixel(png, 40, 30), INK);
-  assert.deepEqual(pixel(png, 40, 130), INK);
+  assert.deepEqual(pixel(png, 160, 130), INK);
   const halo = (x: number, y: number) => { const d = decodePng(png); let n = 0; for (let j = y - 8; j <= y + 8; j++) for (let i = x - 8; i <= x + 8; i++) { const k = (j * d.width + i) * d.channels; if (d.pixels[k] === 255 && d.pixels[k + 1] === 255 && d.pixels[k + 2] === 255) n++; } return n; };
-  assert.ok(halo(40, 40) > 0 && halo(40, 140) > 0, "each number is drawn inside its pill");
+  assert.ok(halo(40, 40) > 0 && halo(160, 140) > 0, "each number is drawn inside its pill");
   // "1" is two segments and "2" is five, so they cannot be the same picture.
-  assert.notEqual(halo(40, 40), halo(40, 140));
+  assert.notEqual(halo(40, 40), halo(160, 140));
   // Without numbers, nothing is drawn at the anchors but the marks themselves.
   const plain = composite(black(200, 200), notes.flatMap((note) => note.strokes), { scale: 1 });
   assert.deepEqual(pixel(plain, 40, 30), [0, 0, 0]);

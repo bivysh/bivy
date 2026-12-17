@@ -85,10 +85,7 @@ function startPointing(){
   document.documentElement.append(layer,box);
   addEventListener('keydown',key,true);
 }
-// "before" keeps the value this event changed, so a press that turns out to be
-// a mark (not use of the app) can put it back.
-let interactedBefore=false;
-for(const type of ['pointerdown','keydown'])addEventListener(type,e=>{if(!layer&&!(host&&e.composedPath?.().includes(host))){interactedBefore=interacted;interacted=true;}},true);
+for(const type of ['pointerdown','keydown'])addEventListener(type,e=>{if(!layer&&!(host&&e.composedPath?.().includes(host)))interacted=true;},true);
 // Draw (in the shell, over this page): where the page is, what state it holds
 // that a fresh browser on the machine wouldn't, and what's under each mark.
 const signals=()=>{
@@ -141,31 +138,58 @@ const snapshot=()=>{
     return html.length<=${MAX_SNAPSHOT}?html:null;
   }catch{return null;}
 };
+const describe=el=>{const b=el.getBoundingClientRect();return {selector:selector(el).slice(0,300),tag:el.localName,
+  text:(el.innerText||el.getAttribute('aria-label')||el.getAttribute('alt')||el.getAttribute('placeholder')||'').trim().replace(/\\s+/g,' ').slice(0,120),
+  rect:{x:Math.round(b.left+scrollX),y:Math.round(b.top+scrollY),width:Math.round(b.width),height:Math.round(b.height)}};};
+const pageNode=n=>n===document.body||n===document.documentElement;
+const meaningful=n=>Boolean((n.innerText||'').trim()||/^(img|svg|video|canvas|input|select|textarea|button|a)$/.test(n.localName)||n.getAttribute('aria-label')||n.getAttribute('alt'));
+/** Single point lookup: exact element under a tap (for tap-to-box). */
+const elementAt=(x,y)=>{
+  const el=document.elementsFromPoint(Math.min(innerWidth-1,Math.max(0,x)),Math.min(innerHeight-1,Math.max(0,y))).find(n=>n!==layer&&n!==box&&n!==host&&!pageNode(n));
+  return el?[describe(el)]:[];
+};
+/** Elements crossed by a straight line segment (viewport coords). */
+const markedLine=(x1,y1,x2,y2)=>{
+  const hits=new Set(),big=innerWidth*innerHeight*0.6;
+  for(let i=0;i<=16;i++){
+    const x=Math.min(innerWidth-1,Math.max(0,x1+(x2-x1)*i/16)),y=Math.min(innerHeight-1,Math.max(0,y1+(y2-y1)*i/16));
+    const el=document.elementsFromPoint(x,y).find(n=>n!==layer&&n!==box&&n!==host);
+    if(el&&!pageNode(el)){
+      let pick=el;
+      for(let n=el;n&&n.nodeType===1&&!pageNode(n);n=n.parentElement){
+        const b=n.getBoundingClientRect();
+        if(b.width*b.height>=big)break;
+        if(/^(button|a|label|li|tr)$/.test(n.localName))pick=n;
+      }
+      const b=pick.getBoundingClientRect();
+      if(b.width*b.height<big&&meaningful(pick))hits.add(pick);
+    }
+  }
+  const list=[...hits].filter(n=>![...hits].some(o=>o!==n&&o.contains(n)));
+  return list.slice(0,8).map(describe);
+};
 /** Elements inside a mark (viewport rect): a grid sample, then the largest
- * element under each hit that sits mostly inside the mark — circling a
- * button names the button, not the bar it's in. A line through something
- * falls back to what it crossed. Outermost first, at most eight. */
+ * element under each hit that sits mostly inside the mark — boxing a
+ * button names the button, not the bar it's in. Outermost first, at most eight. */
 const marked=r=>{
   const hits=new Set();
   for(let i=0;i<8;i++)for(let j=0;j<8;j++){
     const x=Math.min(innerWidth-1,Math.max(0,r.x+r.width*(i+0.5)/8)),y=Math.min(innerHeight-1,Math.max(0,r.y+r.height*(j+0.5)/8));
     const el=document.elementsFromPoint(x,y).find(n=>n!==layer&&n!==box&&n!==host);if(el)hits.add(el);
   }
-  const big=innerWidth*innerHeight*0.6,page=n=>n===document.body||n===document.documentElement;
+  const big=innerWidth*innerHeight*0.6;
   // Where an element's content is: a full-width block around "Total $102"
-  // is judged by its text, which is what a circle goes around.
+  // is judged by its text, which is what a box goes around.
   const range=document.createRange();
   const rectOf=n=>{const b=n.getBoundingClientRect();if(!n.firstChild||/^(img|svg|video|canvas|input|select|textarea|button)$/.test(n.localName))return b;range.selectNodeContents(n);const c=range.getBoundingClientRect();return c.width&&c.height?c:b;};
   const inside=n=>{const b=rectOf(n),a=b.width*b.height;if(!a)return 0;const w=Math.max(0,Math.min(b.right,r.x+r.width)-Math.max(b.left,r.x)),h=Math.max(0,Math.min(b.bottom,r.y+r.height)-Math.max(b.top,r.y));return w*h/a;};
   const area=n=>{const b=rectOf(n);return b.width*b.height;};
   const picked=new Set();
-  for(const hit of hits){let best=null;for(let n=hit;n&&n.nodeType===1&&!page(n);n=n.parentElement){if(inside(n)>=0.6&&area(n)<big)best=n;else if(best)break;}if(best)picked.add(best);}
-  if(!picked.size)for(const hit of hits)if(!page(hit)&&area(hit)<big&&(hit.innerText||'').trim())picked.add(hit);
+  for(const hit of hits){let best=null;for(let n=hit;n&&n.nodeType===1&&!pageNode(n);n=n.parentElement){if(inside(n)>=0.6&&area(n)<big)best=n;else if(best)break;}if(best)picked.add(best);}
+  if(!picked.size)for(const hit of hits)if(!pageNode(hit)&&area(hit)<big&&meaningful(hit))picked.add(hit);
   const list=[...picked].filter(n=>![...picked].some(o=>o!==n&&o.contains(n)))
     .sort((a,b)=>{const p=a.getBoundingClientRect(),q=b.getBoundingClientRect();return p.top-q.top||p.left-q.left;});
-  return list.slice(0,8).map(el=>{const b=el.getBoundingClientRect();return {selector:selector(el).slice(0,300),tag:el.localName,
-    text:(el.innerText||el.getAttribute('aria-label')||el.getAttribute('alt')||'').trim().replace(/\\s+/g,' ').slice(0,120),
-    rect:{x:Math.round(b.left+scrollX),y:Math.round(b.top+scrollY),width:Math.round(b.width),height:Math.round(b.height)}};});
+  return list.slice(0,8).map(describe);
 };
 // Scenarios: the shell walks a scenario's steps here, one at a time, the way a
 // person would (find it, scroll to it, use it), and hears back after each one.
@@ -243,76 +267,11 @@ addEventListener('message',e=>{
     };
     for(const ms of [0,150,500])setTimeout(put,ms);
   }
-  else if(d.type==='bivy:marks'&&d.rect)post({type:'marked',id:n(d.id),elements:marked({x:n(d.rect.x),y:n(d.rect.y),width:n(d.rect.width),height:n(d.rect.height)})});
+  else if(d.type==='bivy:marks'){
+    const elements=d.point?elementAt(n(d.point.x),n(d.point.y)):d.line?markedLine(n(d.line.x1),n(d.line.y1),n(d.line.x2),n(d.line.y2)):d.rect?marked({x:n(d.rect.x),y:n(d.rect.y),width:n(d.rect.width),height:n(d.rect.height)}):[];
+    post({type:'marked',id:n(d.id),elements});
+  }
 });
-// Marking, started from inside the app: a long press on what's wrong. A tap is
-// left alone, so the app stays usable; so are presses on a field or on text the
-// reader is selecting, where a long press already means something to them.
-// Once it fires, the rest of the gesture is swallowed here — the shell's marking
-// layer cannot receive a gesture that began in this document — and its points
-// are streamed to the shell.
-if(framed){
-  let hold=null,armed=true;
-  const page=e=>[Math.round(e.clientX+scrollX),Math.round(e.clientY+scrollY)];
-  // A long press already means something where the reader is typing or selecting.
-  const theirs=el=>{
-    for(let n=el;n&&n.nodeType===1;n=n.parentElement)if(/^(input|textarea|select)$/.test(n.localName)||n.isContentEditable)return true;
-    return getSelection?.()?.isCollapsed===false;
-  };
-  const clear=()=>{clearTimeout(hold?.timer);hold=null;};
-  /** A clear layer so nothing new reaches the app while a mark is being made.
-   * It cannot take this gesture's events (the app's element already has them,
-   * which is what the swallowing below is for), but it stops everything else. */
-  const cover=()=>{
-    stop();
-    layer=document.createElement('div');
-    layer.setAttribute('aria-hidden','true');
-    Object.assign(layer.style,{position:'fixed',inset:0,zIndex:2147483646,cursor:'crosshair',background:'transparent',touchAction:'none',userSelect:'none',webkitUserSelect:'none',webkitTouchCallout:'none'});
-    layer.addEventListener('contextmenu',e=>e.preventDefault());
-    document.documentElement.append(layer);
-  };
-  const begin=()=>{
-    const start=hold;if(!start)return;
-    // The press was marking, not using the app: the picture is still faithful.
-    interacted=start.before;
-    hold={marking:true,id:start.id};
-    cover();
-    const el=under({clientX:start.client[0],clientY:start.client[1]});
-    const r=el&&el.getBoundingClientRect();
-    post(Object.assign(drawState(),{type:'mark-start',point:start.point,
-      element:el?{selector:selector(el),tag:el.localName,text:(el.innerText||el.getAttribute('aria-label')||el.getAttribute('alt')||'').trim().replace(/\\s+/g,' ').slice(0,120),
-        rect:{x:Math.round(r.left+scrollX),y:Math.round(r.top+scrollY),width:Math.round(r.width),height:Math.round(r.height)}}:undefined}));
-  };
-  addEventListener('pointerdown',e=>{
-    if(!armed||hold?.marking||layer||(host&&e.composedPath?.().includes(host))||!e.isPrimary||theirs(e.target))return;
-    clear();
-    hold={id:e.pointerId,client:[e.clientX,e.clientY],point:page(e),before:interactedBefore,timer:setTimeout(begin,450)};
-  },true);
-  addEventListener('pointermove',e=>{
-    if(!hold||e.pointerId!==hold.id)return;
-    if(hold.marking){post({type:'mark-move',point:page(e)});return;}
-    if(Math.hypot(e.clientX-hold.client[0],e.clientY-hold.client[1])>10)clear();
-  },true);
-  for(const type of ['pointerup','pointercancel'])addEventListener(type,e=>{
-    if(!hold||e.pointerId!==hold.id)return;
-    const marking=hold.marking;clear();
-    if(!marking)return;
-    stop();post({type:'mark-end'});
-  },true);
-  // Scrolling is never a mark, however still the finger was.
-  addEventListener('scroll',()=>{if(hold&&!hold.marking)clear();},true);
-  // Hiding Bivy's controls means "let me use the app": an app with its own
-  // long press (a canvas, a map) gets it back, and showing them arms it again.
-  addEventListener('message',e=>{
-    if(e.origin!==SHELL||e.source!==parent||e.data?.type!=='bivy:arm')return;
-    armed=e.data.on!==false;
-    if(!armed&&hold&&!hold.marking)clear();
-  });
-  // The app must not act on the gesture it already owns: no click on release,
-  // no scroll, no selection, no callout.
-  for(const type of ['click','auxclick','dblclick','contextmenu','mousedown','mouseup','touchstart','touchmove','touchend','selectstart'])
-    addEventListener(type,e=>{if(hold?.marking){e.preventDefault();e.stopPropagation();}},{capture:true,passive:false});
-}
 if(REVIEWER&&!framed){
   // A shadow root keeps the app's CSS off these controls (and ours off the app).
   host=document.createElement('bivy-review');
