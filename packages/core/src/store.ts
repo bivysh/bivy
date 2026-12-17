@@ -3016,24 +3016,45 @@ export class SessionStore {
     const full = isAppend ? prev!.messages.concat(incoming) : incoming;
     const count = typeof e.count === "number" ? e.count : full.length;
     const historyHash = typeof e.historyHash === "string" ? e.historyHash : "";
+    const unchangedAppend = Boolean(
+      isAppend &&
+      incoming.length === 0 &&
+      prev &&
+      prev.count === count &&
+      (!historyHash || prev.historyHash === historyHash),
+    );
     if (sessionId) {
       this.historyRaw.set(sessionId, { messages: full, count, historyHash });
-      if (historyHash) this.onHistoryPersist?.(sessionId, full, count, historyHash);
+      if (historyHash && !unchangedAppend) this.onHistoryPersist?.(sessionId, full, count, historyHash);
     }
     // A tool the log never saw finish (a stderr stream from a failed turn, a
     // crashed agent) is not running once the session has settled — the same
     // close the live agent_end applies. Only a working session keeps spinners.
     const settledState = normalizeSessionState(e.sessionState ?? e.bivySession?.state);
     const settled = !(settledState ? settledState.agent === "working" : Boolean(e.isStreaming));
-    const rendered = this.withCachedAttachments(settled ? closeRunningTools(renderHistory(full)) : renderHistory(full));
-    // Record the agent attachments this snapshot carries, then re-apply any it
-    // dropped: agent attachments are append-only, so a snapshot missing one the
-    // session already showed (a resume-race reconcile, or a transcript built from
-    // raw runtime messages without the outbound-attachment overlay) is lossy and
-    // must not erase the chip.
-    this.rememberAgentAttachments(sessionId, rendered);
-    const withAttachments = this.withInlineImageRefs(this.withStickyAgentAttachments(sessionId, rendered));
-    if (sessionId) this.cacheTranscript(sessionId, withAttachments);
+    const existingCached = sessionId ? this.transcriptCache.get(sessionId) : undefined;
+    const hasNewRefs = (Array.isArray(e.attachmentRefs) && e.attachmentRefs.length > 0)
+      || (Array.isArray(e.inlineImageRefs) && e.inlineImageRefs.length > 0);
+    const canReuseCached = Boolean(
+      unchangedAppend &&
+      existingCached &&
+      !hasNewRefs &&
+      (!settled || !existingCached.some((entry) => entry.tool?.status === "running")),
+    );
+    let withAttachments: TranscriptEntry[];
+    if (canReuseCached) {
+      withAttachments = existingCached!;
+    } else {
+      const rendered = this.withCachedAttachments(settled ? closeRunningTools(renderHistory(full)) : renderHistory(full));
+      // Record the agent attachments this snapshot carries, then re-apply any it
+      // dropped: agent attachments are append-only, so a snapshot missing one the
+      // session already showed (a resume-race reconcile, or a transcript built from
+      // raw runtime messages without the outbound-attachment overlay) is lossy and
+      // must not erase the chip.
+      this.rememberAgentAttachments(sessionId, rendered);
+      withAttachments = this.withInlineImageRefs(this.withStickyAgentAttachments(sessionId, rendered));
+      if (sessionId) this.cacheTranscript(sessionId, withAttachments);
+    }
     // A history snapshot can arrive for a session the user has already switched
     // away from (slow radio + fast taps): its request was in flight when they
     // opened another. Refresh that session's caches above, but never let it

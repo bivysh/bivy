@@ -2227,7 +2227,7 @@ function stampSessionEvent(payload: unknown): unknown {
 // throttle (~20 fps). The first token leaves with 0 ms artificial lag, bursts
 // stay bounded, and non-update events flush immediately so final content and
 // event ordering are preserved.
-const SESSION_UPDATE_COALESCE_MS = 50;
+const SESSION_UPDATE_COALESCE_MS = 100;
 const streamingDeltas = new StreamingTextDeltaEncoder();
 const sessionEvents = new SessionEventCoalescer({
   coalesceMs: SESSION_UPDATE_COALESCE_MS,

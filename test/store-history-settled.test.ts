@@ -34,3 +34,41 @@ test("a session-less history keeps the draft's chosen agent", () => {
   assert.equal(store.getState().activeSession.activeRuntimeId, null);
   assert.equal(store.getState().catalogs.selectedAgentId, "codex");
 });
+
+test("unchanged append history reuses cached TranscriptEntry references and skips re-persisting", () => {
+  const store = new SessionStore();
+  let persists = 0;
+  store.onHistoryPersist = () => { persists++; };
+  store.beginOpen("s1");
+  store.apply({
+    type: "session.history",
+    sessionId: "s1",
+    mode: "full",
+    count: 2,
+    historyHash: "hash-v1",
+    isStreaming: false,
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "world" },
+    ],
+  });
+  const firstTranscript = store.getState().activeSession.transcript;
+  assert.equal(persists, 1);
+
+  store.apply({
+    type: "session.history",
+    sessionId: "s1",
+    mode: "append",
+    baseCount: 2,
+    count: 2,
+    historyHash: "hash-v1",
+    isStreaming: false,
+    messages: [],
+  });
+  assert.equal(persists, 1, "unchanged append must not trigger redundant IndexedDB persistence");
+  assert.equal(
+    store.getState().activeSession.transcript,
+    firstTranscript,
+    "unchanged append must preserve transcript entry identities for memoized ChatView rows",
+  );
+});

@@ -59,6 +59,9 @@ export function createTranscriptCache(opts: TranscriptCacheOptions = {}): Transc
   const dbName = opts.dbName || "bivy-transcripts";
   const maxSessions = opts.maxSessions || 50;
   let dbPromise: Promise<IDBDatabase | null> | null = null;
+  // Deduplicate identical writes (e.g. unchanged append/re-open) in memory so
+  // switching back to a cached session never re-serializes MBs into IndexedDB.
+  const lastWritten = new Map<string, string>();
 
   function db(): Promise<IDBDatabase | null> {
     if (dbPromise) return dbPromise;
@@ -66,19 +69,33 @@ export function createTranscriptCache(opts: TranscriptCacheOptions = {}): Transc
       let req: IDBOpenDBRequest;
       try {
         if (!idbFactory) return resolve(null);
-        req = idbFactory.open(dbName, 1);
+        req = idbFactory.open(dbName, 2);
       } catch {
         return resolve(null);
       }
       req.onupgradeneeded = () => {
         try {
-          req.result.createObjectStore(STORE, { keyPath: "sessionId" });
+          const database = req.result;
+          const store = database.objectStoreNames.contains(STORE)
+            ? req.transaction!.objectStore(STORE)
+            : database.createObjectStore(STORE, { keyPath: "sessionId" });
+          if (typeof store.createIndex === "function" && !store.indexNames?.contains("updatedAt")) {
+            store.createIndex("updatedAt", "updatedAt", { unique: false });
+          }
         } catch {
-          /* already exists */
+          /* already exists or minimal fake */
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const database = req.result;
+        database.onversionchange = () => {
+          try { database.close(); } catch { /* ignore */ }
+          dbPromise = null;
+        };
+        resolve(database);
+      };
       req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
     });
     return dbPromise;
   }
@@ -106,7 +123,66 @@ export function createTranscriptCache(opts: TranscriptCacheOptions = {}): Transc
 
   async function get(sessionId: string): Promise<CachedTranscript | null> {
     if (!sessionId) return null;
-    return (await run<CachedTranscript>("readonly", (s) => s.get(sessionId))) || null;
+    const cached = (await run<CachedTranscript>("readonly", (s) => s.get(sessionId))) || null;
+    if (cached && cached.historyHash) {
+      lastWritten.set(sessionId, `${cached.count}:${cached.historyHash}:${cached.attachments?.length ?? 0}`);
+    }
+    return cached;
+  }
+
+  async function evictOldest(excess: number): Promise<void> {
+    if (excess <= 0) return;
+    const staleIds = await db().then(
+      (database) =>
+        new Promise<string[]>((resolve) => {
+          if (!database) return resolve([]);
+          let tx: IDBTransaction;
+          try {
+            tx = database.transaction(STORE, "readonly");
+          } catch {
+            return resolve([]);
+          }
+          const store = tx.objectStore(STORE);
+          // Fast path: walk the updatedAt index with a key cursor so zero
+          // transcript bodies or base64 attachments are deserialized.
+          if (store.indexNames?.contains("updatedAt")) {
+            const ids: string[] = [];
+            const idx = store.index("updatedAt");
+            const req = typeof idx.openKeyCursor === "function" ? idx.openKeyCursor() : idx.openCursor();
+            req.onsuccess = () => {
+              const cursor = req.result;
+              if (!cursor || ids.length >= excess) return;
+              if (typeof cursor.primaryKey === "string") ids.push(cursor.primaryKey);
+              if (ids.length < excess) cursor.continue();
+            };
+            tx.oncomplete = () => resolve(ids);
+            tx.onerror = () => resolve([]);
+            tx.onabort = () => resolve([]);
+            return;
+          }
+          // Fallback when a minimal fake IDB doesn't support secondary indexes.
+          const rows: Array<{ sessionId: string; updatedAt: number }> = [];
+          const req = store.openCursor();
+          req.onsuccess = () => {
+            const cursor = req.result;
+            if (!cursor) return;
+            const val = cursor.value as CachedTranscript | undefined;
+            if (val?.sessionId) rows.push({ sessionId: val.sessionId, updatedAt: val.updatedAt || 0 });
+            cursor.continue();
+          };
+          tx.oncomplete = () => resolve(rows.sort((a, b) => a.updatedAt - b.updatedAt).slice(0, excess).map((r) => r.sessionId));
+          tx.onerror = () => resolve([]);
+          tx.onabort = () => resolve([]);
+        }),
+    );
+    if (staleIds.length > 0) {
+      await run("readwrite", (s) => {
+        for (const id of staleIds) {
+          lastWritten.delete(id);
+          s.delete(id);
+        }
+      });
+    }
   }
 
   async function put(
@@ -119,6 +195,9 @@ export function createTranscriptCache(opts: TranscriptCacheOptions = {}): Transc
     // The cursor is sourced from this cache, so an entry is always a complete
     // prefix [0, count) for its hash — never store a partial without the hash.
     if (!sessionId || !historyHash) return;
+    const stamp = `${count}:${historyHash}:${attachments?.length ?? 0}`;
+    if (lastWritten.get(sessionId) === stamp) return;
+    lastWritten.set(sessionId, stamp);
     await run("readwrite", (s) =>
       s.put({
         sessionId,
@@ -129,17 +208,17 @@ export function createTranscriptCache(opts: TranscriptCacheOptions = {}): Transc
         ...(attachments && attachments.length ? { attachments } : {}),
       }),
     );
-    const all = await run<CachedTranscript[]>("readonly", (s) => s.getAll() as IDBRequest<CachedTranscript[]>);
-    if (Array.isArray(all) && all.length > maxSessions) {
-      const stale = all.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(maxSessions);
-      await run("readwrite", (s) => {
-        for (const e of stale) s.delete(e.sessionId);
-      });
+    // O(1) count check avoids scanning or deserializing cached sessions unless
+    // the store actually exceeds maxSessions.
+    const total = await run<number>("readonly", (s) => s.count());
+    if (typeof total === "number" && total > maxSessions) {
+      await evictOldest(total - maxSessions);
     }
   }
 
   async function remove(sessionId: string): Promise<void> {
     if (!sessionId) return;
+    lastWritten.delete(sessionId);
     await run("readwrite", (s) => s.delete(sessionId));
   }
 

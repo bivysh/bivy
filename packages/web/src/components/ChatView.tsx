@@ -649,7 +649,7 @@ function entryTurnRole(entry: TranscriptEntry): "prompt" | "notice" | "response"
 const INITIAL_WINDOW = 20;
 const WINDOW_STEP = 40;
 
-export function ChatView({
+export const ChatView = memo(function ChatView({
   entries,
   working,
   workingLabel,
@@ -846,29 +846,32 @@ export function ChatView({
   // unrelated re-renders while scrolled), so growth never flashes a gap at the
   // bottom or forces synchronous reflows when the user is reading history.
   useLayoutEffect(() => {
-    if (!pinnedRef.current) return;
-    pinToBottom();
-    const frame = requestAnimationFrame(() => {
-      if (pinnedRef.current) pinToBottom();
-    });
-    return () => cancelAnimationFrame(frame);
+    if (pinnedRef.current) pinToBottom();
   }, [entries, working, workingLabel, header, footer, start, pinToBottom]);
 
   // Async layout that arrives without a React render — images decoding, code
   // block headers, web fonts settling, OR the viewport shrinking when the
   // composer / RunPill / mobile keyboard grows — changes the bottom offset
-  // after the layout effect ran. Observe both content and scroller so we stay
-  // glued to the latest message while following.
+  // after the layout effect ran. Observe both content and scroller, batching
+  // bursts (e.g. decorating 20 code blocks on open) to at most one pin per frame.
   useEffect(() => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if ((!content && !scroller) || typeof ResizeObserver === "undefined") return;
+    let raf = 0;
     const ro = new ResizeObserver(() => {
-      if (pinnedRef.current) pinToBottom();
+      if (!pinnedRef.current || raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (pinnedRef.current) pinToBottom();
+      });
     });
     if (content) ro.observe(content);
     if (scroller) ro.observe(scroller);
-    return () => ro.disconnect();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, [pinToBottom]);
 
   const plans = useMemo(() => planStates(source), [source]);
@@ -988,7 +991,7 @@ export function ChatView({
       )}
     </div>
   );
-}
+});
 
 /** A tap on a sent message (not on a control inside it) shows when it was
  *  sent; hover does the same with a pointer. */
