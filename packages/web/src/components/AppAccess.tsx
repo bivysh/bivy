@@ -179,7 +179,7 @@ export function AppAccess({ sessionId, appId, viewId, name, nodeId, address, sha
         </div>}
         {error && <p className="apps-foot" role="alert">{error}</p>}
         {notice && <p className="apps-foot" role="status">{notice}</p>}
-        {manual && <input className="field" readOnly value={manual} aria-label={`Personal address for ${name}`} onFocus={(e) => e.currentTarget.select()} />}
+        {manual && <input className="field" readOnly value={manual} aria-label={`Link to ${name}`} onFocus={(e) => e.currentTarget.select()} />}
       </div>
       {stopping && <ConfirmDialog title="Stop sharing?" message="Every share link stops working, and people who have the app open lose it. Your own previews keep working." confirmLabel="Stop sharing" danger onCancel={() => setStopping(false)} onConfirm={() => {
         setStopping(false);
