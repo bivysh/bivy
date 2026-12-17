@@ -5,8 +5,9 @@ import { decodePng } from "./review.js";
 import { encodePng } from "./rfb.js";
 
 /** A mark drawn over a preview, in page CSS pixels (or the image's, on a
- * Compare screenshot). A box uses its first and last points as corners. */
-export interface Stroke { tool: "pen" | "box"; points: [number, number][] }
+ * Compare screenshot). A box uses its first and last points as corners; a
+ * line connects its first and last points. */
+export interface Stroke { tool: "pen" | "box" | "line"; points: [number, number][] }
 export interface ElementScroll { selector: string; x: number; y: number }
 /** Scroll containers are page data, never executable capture instructions. */
 export function readElementScrolls(input: unknown): ElementScroll[] {
@@ -40,8 +41,12 @@ export function readNotes(input: unknown): MarkNote[] {
   });
 }
 
-/** Where a note's number sits: the top-left of everything it covers. */
+/** Where a note's number sits: the start of a line, or the top-left of everything it covers. */
 export function noteAnchor(note: MarkNote): { x: number; y: number } {
+  if (note.strokes.length === 1 && note.strokes[0]?.tool === "line") {
+    const [x, y] = note.strokes[0].points[0]!;
+    return { x, y };
+  }
   const xs = note.strokes.flatMap((stroke) => stroke.points.map(([x]) => x));
   const ys = note.strokes.flatMap((stroke) => stroke.points.map(([, y]) => y));
   return { x: Math.min(...xs), y: Math.min(...ys) };
@@ -56,7 +61,7 @@ export function readStrokes(input: unknown): Stroke[] {
   let total = 0;
   return input.map((raw) => {
     const stroke = raw as { tool?: unknown; points?: unknown };
-    if ((stroke?.tool !== "pen" && stroke?.tool !== "box") || !Array.isArray(stroke.points) || !stroke.points.length) throw new Error("Invalid mark.");
+    if ((stroke?.tool !== "pen" && stroke?.tool !== "box" && stroke?.tool !== "line") || !Array.isArray(stroke.points) || !stroke.points.length) throw new Error("Invalid mark.");
     total += stroke.points.length;
     if (total > MAX_POINTS) throw new Error("Too many points in the marks.");
     const points = stroke.points.map((p) => {
@@ -156,6 +161,7 @@ export function composite(png: Buffer, strokes: Stroke[], map: { scale: number; 
     const points = stroke.points.map(toImage);
     if (stroke.tool === "pen") return points;
     const [a, b] = [points[0]!, points[points.length - 1]!];
+    if (stroke.tool === "line") return [a, b] as [number, number][];
     return [a, [b[0], a[1]], b, [a[0], b[1]], a] as [number, number][];
   });
   const disc = (cx: number, cy: number, r: number, color: [number, number, number]) => {

@@ -16,7 +16,7 @@ import { inspectorScript } from "./inspector.js";
 import type { AppRegistry, RegisteredView } from "./registry.js";
 import type { AppService } from "./service.js";
 import type { ReviewShot } from "./types.js";
-import { readStrokes, readElementScrolls } from "./annotate.js";
+import { readNotes, readStrokes, readElementScrolls } from "./annotate.js";
 import { contentType } from "./mime.js";
 import { loadScenarios, matchRule, planScenario, scenariosFor, summarize, type ScenarioKind, type ScenarioPlan } from "./scenarios.js";
 import { simulate } from "./scenario-proxy.js";
@@ -594,7 +594,8 @@ fetch('${REDEEM_PATH}',{method:'POST',headers:{'Content-Type':'text/plain'},body
       let mark: Parameters<AppService["annotate"]>[1];
       try {
         const raw = input.mark as Parameters<AppService["annotate"]>[1];
-        const strokes = readStrokes(raw?.strokes);
+        const notes = raw?.notes !== undefined ? readNotes(raw.notes) : [];
+        const strokes = notes.length ? notes.flatMap((item) => item.strokes) : readStrokes(raw?.strokes);
         const elementScrolls = readElementScrolls(raw?.elementScrolls);
         const v = raw.viewport;
         if (!Number.isFinite(v?.width) || !Number.isFinite(v?.height) || v.width < 40 || v.width > 4000 || v.height < 40 || v.height > 4000 || v.width * v.height > 4_000_000) throw Error();
@@ -605,7 +606,7 @@ fetch('${REDEEM_PATH}',{method:'POST',headers:{'Content-Type':'text/plain'},body
         // otherwise consume CPU even though they paint no visible pixels).
         const distance = strokes.reduce((total, s) => total + s.points.reduce((length, p, i) => i ? length + Math.hypot(p[0] - s.points[i - 1][0], p[1] - s.points[i - 1][1]) : length, 0), 0);
         if (distance > 50_000) throw Error();
-        mark = { appId: entry.app.id, viewId: entry.view.id, strokes, viewport: v, path: text(raw.path, 2048), scroll, elementScrolls, dpr: 1, theme: raw.theme === "dark" ? "dark" : "light", signals: { unknown: true } };
+        mark = { appId: entry.app.id, viewId: entry.view.id, strokes, ...(notes.length ? { notes } : {}), viewport: v, path: text(raw.path, 2048), scroll, elementScrolls, dpr: 1, theme: raw.theme === "dark" ? "dark" : "light", signals: { unknown: true } };
       } catch { res.writeHead(400); res.end("Invalid or oversized annotation. Try fewer marks or a narrower preview."); return; }
       if (this.capturing || Date.now() < this.captureAfter) { res.writeHead(429); res.end("Please wait a moment before sending another picture."); return; }
       this.capturing = true;

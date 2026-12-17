@@ -2,7 +2,7 @@ import { inspectorScript } from '../../src/apps/inspector.js';
 import { previewShell } from '../../src/apps/preview-shell.js';
 import { test, expect, themes } from './fixtures.js';
 
-for (const theme of themes) test(`public preview sends annotations as notes without voice (${theme})`, async ({ page, context, webApp }, info) => {
+for (const theme of themes) test(`public preview sends boxed and lined annotations as notes (${theme})`, async ({ page, context, webApp }, info) => {
   const origin = webApp.origin;
   const submissions: any[] = [];
   let fail = true, screenshot = true;
@@ -22,16 +22,10 @@ for (const theme of themes) test(`public preview sends annotations as notes with
   });
   await context.addInitScript(() => sessionStorage.setItem('bivy-preview', JSON.stringify({ name: 'Public website preview', origin: 'http://preview.test', reviewer: true, badge: true })));
   await page.goto(`${origin}/shell`);
-  const openMenu = async () => {
-    await page.getByRole('button', { name: /Preview options/ }).click();
-    await expect(page.getByRole('menu')).toBeVisible();
-  };
-  const markControl = page.getByRole('menuitem', { name: /Mark something/ });
-  await openMenu();
-  await expect(markControl).toBeEnabled();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('menu')).toBeHidden();
-  await expect(page.getByRole('button', { name: /Preview options/ })).toBeFocused();
+
+  const annotateBtn = page.getByRole('button', { name: 'Annotate' });
+  await expect(annotateBtn).toBeEnabled();
+
   // "Made with Bivy" sits under the app, and the floating tools stay clear of it.
   const badge = page.getByRole('link', { name: /Made with Bivy/ });
   await expect(badge).toHaveAttribute('href', 'https://bivy.sh/?ref=preview');
@@ -43,47 +37,56 @@ for (const theme of themes) test(`public preview sends annotations as notes with
   await expect(page.locator('#compare-btn')).toBeHidden();
   await expect(page.locator('#update')).toBeHidden();
   await page.screenshot({ path: info.outputPath(`public-controls-${theme}.png`) });
-  await openMenu();
-  await markControl.click();
-  for (let i = 0; i < 2; i++) {
-    await page.mouse.move(30, 30 + i * 30); await page.mouse.down();
-    await page.mouse.move(210, 150 + i * 30, { steps: 8 }); await page.mouse.up();
-  }
-  await expect(page.locator('#ink polyline.mark')).toHaveCount(2);
-  await page.screenshot({ path: info.outputPath(`public-marks-${theme}.png`) });
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
-  const note = page.getByRole('textbox', { name: 'What should change?' });
-  await expect(note).toBeFocused();
+
+  // Open Annotate, draw a box and a line, require a comment before sending.
+  await annotateBtn.click();
+  await page.mouse.move(20, 20); await page.mouse.down();
+  await page.mouse.move(220, 90, { steps: 6 }); await page.mouse.up();
+  await expect(page.locator('#ink rect.mark')).toHaveCount(1);
+
+  await page.getByRole('radio', { name: 'Line' }).click();
+  await page.mouse.move(20, 120); await page.mouse.down();
+  await page.mouse.move(180, 120, { steps: 6 }); await page.mouse.up();
+  await expect(page.locator('#ink line.mark')).toHaveCount(1);
+
+  const comment = page.getByRole('textbox', { name: 'Comment on annotation' });
+  await expect(comment).toBeFocused();
   await expect(page.locator('#mic')).toBeHidden();
-  await page.getByRole('button', { name: 'Send note', exact: true }).click();
-  await expect(page.locator('#note-status')).toContainText('Write a note');
+
+  await page.locator('#draw-send').click();
+  await expect(page.locator('#comment-status')).toContainText('Add a comment');
   expect(submissions).toHaveLength(0);
-  await note.fill('Make the title and button easier to read');
+
+  await comment.fill('Make the button stand out more');
+  await page.getByRole('tab', { name: /Annotation 1/ }).click();
+  await comment.fill('Tighten the heading');
   await page.screenshot({ path: info.outputPath(`public-draft-${theme}.png`) });
-  await page.getByRole('button', { name: 'Send note', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Sending…', exact: true })).toBeDisabled();
-  await expect(note).toBeDisabled();
+
+  await page.locator('#draw-send').click();
+  await expect(page.locator('#draw-send')).toBeDisabled();
+  await expect(comment).toBeDisabled();
   release();
-  await expect(page.locator('#note-status')).toContainText('wait a moment');
-  await expect(note).toHaveValue('Make the title and button easier to read');
-  expect(submissions[0].mark.strokes.map((stroke: any) => stroke.tool)).toEqual(['pen', 'pen']);
+  await expect(page.locator('#comment-status')).toContainText('wait a moment');
+  expect(submissions[0].mark.strokes.map((stroke: any) => stroke.tool)).toEqual(['box', 'line']);
+  expect(submissions[0].mark.notes).toHaveLength(2);
+
   fail = false;
-  await page.getByRole('button', { name: 'Send note', exact: true }).click();
-  await expect(page.locator('#draft')).toBeHidden();
+  await page.locator('#draw-send').click();
+  await expect(page.locator('#comment-card')).toBeHidden();
   await expect(page.locator('#status')).toContainText('picture sent');
   await expect(page.locator('#ink')).toBeHidden();
-  await expect(page.getByRole('button', { name: /Preview options/ })).toBeFocused();
-  // A long press on the button is the whole gesture: it marks it and opens the note.
+
+  // Tapping an element in Box mode snaps a box around it cleanly.
+  await annotateBtn.click();
+  await page.getByRole('radio', { name: 'Box' }).click();
   const buy = (await page.frameLocator('#app').getByRole('button', { name: 'Buy a ticket' }).boundingBox())!;
-  await page.mouse.move(buy.x + buy.width / 2, buy.y + buy.height / 2);
-  await page.mouse.down();
-  await expect(page.locator('#ink')).toBeVisible();
-  await page.mouse.up();
-  await expect(note).toBeFocused();
+  await page.mouse.click(buy.x + buy.width / 2, buy.y + buy.height / 2);
+  await expect(page.locator('#ink rect.mark')).toHaveCount(1);
+  await expect(comment).toBeFocused();
   screenshot = false;
-  await note.fill('Use a clearer label');
-  await page.getByRole('button', { name: 'Send note', exact: true }).click();
-  await expect(page.locator('#draft')).toBeHidden();
+  await comment.fill('Use a clearer label');
+  await page.locator('#draw-send').click();
+  await expect(page.locator('#comment-card')).toBeHidden();
   expect(submissions.at(-1).mark.strokes[0].tool).toBe('box');
   expect(submissions.at(-1).context).toContain('Buy a ticket');
   expect(submissions.at(-1).selector).toBe('button');

@@ -15,15 +15,12 @@ import { WebSocket, WebSocketServer } from "ws";
 import { RemotePreview } from "../../src/apps/remote-preview.js";
 import { PreviewRelay } from "../../services/relay/src/preview.js";
 
-/** The marking gesture: press and hold what's wrong, then let go where it
- * landed. The app's own layer swallows the rest of the press, and the shell
- * shows the mark it made. */
-async function markAt(page: Page, shell: Page | FrameLocator, target: Locator): Promise<void> {
-  const box = (await target.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
+/** Opens Annotate mode and taps the target element to snap a box around it. */
+async function annotateElement(page: Page, shell: Page | FrameLocator, target: Locator): Promise<void> {
+  await shell.getByRole("button", { name: "Annotate" }).click();
   await expect(shell.locator("#ink")).toBeVisible();
-  await page.mouse.up();
+  const box = (await target.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 /** Opens the pill's menu and chooses an item. (Items carry the menu roles that
  * match what they do — menuitem, menuitemcheckbox, menuitemradio — so the
@@ -270,18 +267,16 @@ test("inspector reports console errors and pointed elements to the pill", async 
     await expect(page.getByRole("region", { name: "Console" })).toContainText("Ledger failed to load totals");
     await page.screenshot({ path: testInfo.outputPath("pill-console.png") });
 
-    // Press and hold what's wrong: no mode to enter, and the press never
-    // reaches the app.
-    await markAt(page, page, content.getByRole("button", { name: "Add transaction" }));
-    const draftBox = page.getByRole("textbox", { name: "What should change?" });
-    await expect(draftBox).toBeFocused();
+    // One-tap Annotate snaps a box to the tapped element without touching the app.
+    await annotateElement(page, page, content.getByRole("button", { name: "Add transaction" }));
+    const commentBox = page.getByRole("textbox", { name: "Comment on annotation" });
+    await expect(commentBox).toBeFocused();
     // Under 16px, iOS zooms the shell on focus and it stays zoomed.
-    await expect(draftBox).toHaveCSS("font-size", "16px");
-    const context = await page.locator("#draft-context").textContent();
-    expect(context).toContain('#save ("Add transaction")');
+    await expect(commentBox).toHaveCSS("font-size", "16px");
+    await expect(page.locator("#comment-context")).toContainText('#save ("Add transaction")');
     await page.screenshot({ path: testInfo.outputPath("pill-draft.png") });
-    // The app takes taps again right after.
-    await page.getByRole("button", { name: "Cancel" }).click();
+    // Cancelling returns immediately to the live app.
+    await page.getByRole("button", { name: "Cancel annotations" }).click();
     await content.getByRole("button", { name: "Add transaction" }).click();
 
     await fromMenu(page, "Phone");
@@ -291,16 +286,16 @@ test("inspector reports console errors and pointed elements to the pill", async 
 
     await page.setViewportSize({ width: 390, height: 844 });
     const nav = page.getByRole("navigation", { name: "Bivy preview controls" });
-    // Controls collapse out of the app's way and come back — and out of the way
-    // includes the gesture, so an app with its own long press gets it back.
-    await fromMenu(page, "Hide controls");
-    await expect(nav).toBeHidden();
+    // Press-and-hold in the app never triggers annotation.
     const save = (await content.getByRole("button", { name: "Add transaction" }).boundingBox())!;
     await page.mouse.move(save.x + save.width / 2, save.y + save.height / 2);
     await page.mouse.down();
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(600);
     await page.mouse.up();
     await expect(page.locator("#ink")).toBeHidden();
+    // Controls collapse out of the app's way and come back.
+    await fromMenu(page, "Hide controls");
+    await expect(nav).toBeHidden();
     await page.getByRole("button", { name: "Show Bivy controls" }).click();
     // A phone is already the width it is, so the choice isn't offered there.
     await page.getByRole("button", { name: /Preview options/ }).click();
@@ -316,10 +311,10 @@ test("inspector reports console errors and pointed elements to the pill", async 
     await page.screenshot({ path: testInfo.outputPath("pill-mobile-dark.png") });
     await page.getByRole("button", { name: /Preview options/ }).press("ArrowDown");
     await expect.poll(async () => (await nav.boundingBox())!.y).toBeGreaterThan(700);
-    await markAt(page, page, content.getByRole("heading", { name: "Ledger" }));
-    await expect(draftBox).toBeFocused();
+    await annotateElement(page, page, content.getByRole("heading", { name: "Ledger" }));
+    await expect(commentBox).toBeFocused();
     await page.keyboard.type("Make the title bigger");
-    await page.getByRole("button", { name: "Add to chat" }).click();
+    await page.locator("#draw-send").click();
     await expect(page).toHaveURL(/^https:\/\/bivy\.example\/share\?session=s&text=/);
     expect(new URL(page.url()).searchParams.get("text")).toMatch(/^In the app preview "Ledger" \(page \/saved[\s\S]*1\. “Make the title bigger”/);
   } finally { app.close(); app.closeAllConnections(); fixture.close(); }
@@ -351,10 +346,10 @@ test("the preview works framed inside Bivy and hands drafts to it", async ({ pag
     // Cookies the app sets itself are partitioned too, so Safari keeps them.
     await expect.poll(async () => (await page.context().cookies()).find((c) => c.name === "theme")?.partitionKey).toBe("https://bivy.example");
     await page.screenshot({ path: testInfo.outputPath("peek-embedded.png") });
-    await markAt(page, shell, app.getByRole("button", { name: "Add transaction" }));
-    await expect(shell.getByRole("textbox", { name: "What should change?" })).toBeFocused();
+    await annotateElement(page, shell, app.getByRole("button", { name: "Add transaction" }));
+    await expect(shell.getByRole("textbox", { name: "Comment on annotation" })).toBeFocused();
     await page.keyboard.type("Use a plus icon");
-    await shell.getByRole("button", { name: "Add to chat" }).click();
+    await shell.locator("#draw-send").click();
     await expect.poll(() => page.evaluate(() => (window as any).drafts)).toEqual([expect.objectContaining({ type: "annotation", text: expect.stringMatching(/^In the app preview "Ledger"[\s\S]*1\. “Use a plus icon”[\s\S]*- #save \("Add transaction"\)/), mark: expect.objectContaining({ selector: "#save", notes: [expect.objectContaining({ n: 1, words: "Use a plus icon", selectors: ["#save"] })] }) })]);
     await expect(page).toHaveURL("https://bivy.example/chat");
 
@@ -402,11 +397,10 @@ test("point and speak: hold the mic or long-press while pointing, and the words 
     const app = shell.frameLocator('iframe[title="Checkout"]');
     await expect(app.getByRole("heading", { name: "Your bag" })).toBeVisible();
 
-    // Mark from the menu, then hold the mic in the note box.
-    await fromMenu(shell, "Mark something");
+    // Annotate an element, then hold the mic in the inline comment box.
+    await shell.getByRole("button", { name: "Annotate" }).click();
     const pay = (await app.getByRole("button", { name: "Pay now" }).boundingBox())!;
     await page.mouse.click(pay.x + pay.width / 2, pay.y + pay.height / 2);
-    await shell.getByRole("button", { name: "Done" }).click();
     const mic = shell.getByRole("button", { name: "Speak" });
     await mic.hover(); await page.mouse.down();
     await expect(page.getByRole("group", { name: "Voice recording" })).toBeVisible();
@@ -414,28 +408,13 @@ test("point and speak: hold the mic or long-press while pointing, and the words 
     await page.screenshot({ path: testInfo.outputPath("point-and-speak-listening.png") });
     await page.waitForTimeout(600);
     await page.mouse.up();
-    const box = shell.getByRole("textbox", { name: "What should change?" });
+    const box = shell.getByRole("textbox", { name: "Comment on annotation" });
     await expect(box).toHaveValue("give it more room above the home bar");
     await page.screenshot({ path: testInfo.outputPath("point-and-speak-draft.png") });
     expect((await page.evaluate(() => (window as any).transcribed))[0].bytes).toBeGreaterThan(0);
-    await shell.getByRole("button", { name: "Add to chat" }).click();
+    await shell.locator("#draw-send").click();
     await expect.poll(() => page.evaluate(() => (window as any).drafts)).toEqual([expect.stringMatching(/^In the app preview "Checkout"[\s\S]*1\. “give it more room above the home bar”[\s\S]*- #pay \("Pay now"\)/)]);
-
-    // A long press that lifts where it landed opens the note already listening
-    // — what holding to point and speak did — and never reaches the app.
-    await page.mouse.move(pay.x + pay.width / 2, pay.y + pay.height / 2);
-    await page.mouse.down();
-    await expect(shell.locator("#ink")).toBeVisible();
-    await page.mouse.up();
-    // Listening starts when the finger lifts, not while it is held: on a phone
-    // the note and the keyboard arrive under the thumb that is still pressing.
-    await expect(page.getByRole("group", { name: "Voice recording" })).toBeVisible();
-    await page.waitForTimeout(400);
-    await shell.getByRole("button", { name: "Stop and add what you said" }).click();
-    await expect(box).toHaveValue("give it more room above the home bar");
-    await expect(shell.locator("#draft-context")).toContainText('- #pay ("Pay now")');
     await expect(app.locator("#paid")).toHaveText("0");
-    await expect(app.locator('html > div[aria-hidden="true"]')).toHaveCount(0);
   } finally { gateway.close(); await fs.rm(dir, { recursive: true, force: true }); }
 });
 
@@ -475,11 +454,11 @@ test("draw on the preview: marks freeze the app, name what's under them, and rea
     const frame = shell.frameLocator('iframe[title="Checkout"]');
     await expect(frame.getByRole("heading", { name: "Your bag" })).toBeVisible();
 
-    await fromMenu(shell, "Mark something");
-    await expect(shell.getByRole("toolbar", { name: "Marking tools" })).toBeVisible();
+    await shell.getByRole("button", { name: "Annotate" }).click();
+    await expect(shell.getByRole("toolbar", { name: "Annotation tools" })).toBeVisible();
     await expect(shell.getByRole("navigation", { name: "Bivy preview controls" })).toBeHidden();
-    // The app is frozen: a tap on Pay now while marking marks it instead of
-    // paying. Undo it, so the circle below is judged on its own.
+    // The app is frozen: a tap on Pay now while annotating boxes it instead of
+    // paying. Undo it, so the dragged box below is judged on its own.
     const pay = (await frame.locator("#pay").boundingBox())!;
     const total = (await frame.locator("#total").boundingBox())!;
     await page.mouse.click(pay.x + pay.width / 2, pay.y + pay.height / 2);
@@ -487,34 +466,32 @@ test("draw on the preview: marks freeze the app, name what's under them, and rea
     await expect(shell.locator("#ink rect.mark")).toHaveCount(1);
     await shell.getByRole("button", { name: "Undo" }).click();
     await expect(shell.locator("#ink rect.mark")).toHaveCount(0);
-    // Circle the total and Pay now with the pen.
+    // Draw a box around Total and Pay now.
     const [left, top, right, bottom] = [total.x + 2, total.y - 6, pay.x + pay.width + 30, pay.y + pay.height + 8];
     await page.mouse.move(left, top); await page.mouse.down();
-    for (const [x, y] of [[right, top], [right, bottom], [left, bottom], [left, top + 2]]) await page.mouse.move(x!, y!, { steps: 6 });
+    await page.mouse.move(right, bottom, { steps: 8 });
     await page.mouse.up();
-    await expect(shell.getByRole("button", { name: "Done" })).toBeEnabled();
+    await expect(shell.locator("#draw-send")).toBeEnabled();
     await page.screenshot({ path: testInfo.outputPath("draw-marked.png") });
-    // A wheel (two fingers, on a phone) scrolls the page under the marks.
+    // A wheel (two fingers, on a phone) scrolls the page under the annotations.
     await page.mouse.wheel(0, 300);
     await expect.poll(() => frame.locator("body").evaluate(() => scrollY)).toBeGreaterThan(0);
     await page.mouse.wheel(0, -300);
     await expect.poll(() => frame.locator("body").evaluate(() => scrollY)).toBe(0);
-    await shell.getByRole("button", { name: "Done" }).click();
-    const context = shell.locator("#draft-context");
+    const context = shell.locator("#comment-context");
     await expect(context).toContainText('- #total ("Total $102")');
     await expect(context).toContainText('- #pay ("Pay now")');
     await expect(context).not.toContainText("h1");
-    await shell.getByRole("textbox", { name: "What should change?" }).fill("Give this more room");
+    await shell.getByRole("textbox", { name: "Comment on annotation" }).fill("Give this more room");
     await page.screenshot({ path: testInfo.outputPath("draw-draft.png") });
-    await shell.getByRole("button", { name: "Add to chat" }).click();
+    await shell.locator("#draw-send").click();
     await expect.poll(() => page.evaluate(() => (window as any).drafts.length)).toBe(1);
     const [draft] = await page.evaluate(() => (window as any).drafts);
-    // Top to bottom: everything inside the circle, and nothing it only crossed.
-    expect(draft.text).toMatch(/^In the app preview "Checkout" \(page \/, viewport \d+×\d+\):\n\n1\. “Give this more room”\n {3}- #total \("Total \$102"\)\n {3}- #promo \("Promo code"\)\n {3}- #pay \("Pay now"\)\n {3}Marks \(page px\): pen /);
+    // Top to bottom: everything inside the box, and nothing outside it.
+    expect(draft.text).toMatch(/^In the app preview "Checkout" \(page \/, viewport \d+×\d+\):\n\n1\. “Give this more room”\n {3}- #total \("Total \$102"\)\n {3}- #promo \("Promo code"\)\n {3}- #pay \("Pay now"\)\n {3}Marks \(page px\): box /);
     expect(draft.attachments).toEqual([expect.objectContaining({ kind: "image", mimeType: "image/png", name: "Checkout marked.png", bytes: expect.any(Number) })]);
     expect(draft.text).not.toContain("approximate");
-    // The attachment delivered to the composer contains the actual pen pixels,
-    // not just a filename or the unmarked background screenshot.
+    // The attachment delivered to the composer contains the actual box pixels.
     const marked = decodePng(Buffer.from(draft.attachments[0].data, "base64"));
     let inkPixels = 0;
     for (let i = 0; i < marked.pixels.length; i += marked.channels) {
@@ -522,41 +499,42 @@ test("draw on the preview: marks freeze the app, name what's under them, and rea
     }
     expect(inkPixels).toBeGreaterThan(100);
 
-
-    // State a fresh browser on the machine won't have travels with the marks:
+    // State a fresh browser on the machine won't have travels with the annotations:
     // the picture is drawn on the page as it is, so it isn't approximate.
     await frame.getByRole("textbox", { name: "Promo code" }).fill("SPRING");
-    await fromMenu(shell, "Mark something");
-    // A tap in marking means the element under it, boxed.
-    await page.mouse.click(pay.x + pay.width / 2, pay.y + pay.height / 2);
-    await expect(shell.locator("#ink rect.mark")).toHaveCount(1);
-    await shell.getByRole("button", { name: "Done" }).click();
-    await shell.getByRole("button", { name: "Add to chat" }).click();
+    await shell.getByRole("button", { name: "Annotate" }).click();
+    // Draw a line across Pay now.
+    await shell.getByRole("radio", { name: "Line" }).click();
+    await page.mouse.move(pay.x, pay.y + pay.height / 2); await page.mouse.down();
+    await page.mouse.move(pay.x + pay.width, pay.y + pay.height / 2, { steps: 6 }); await page.mouse.up();
+    await expect(shell.locator("#ink line.mark")).toHaveCount(1);
+    await expect(shell.locator("#comment-context")).toContainText('- #pay ("Pay now")');
+    await shell.locator("#draw-send").click();
     await expect.poll(() => page.evaluate(() => (window as any).drafts.length)).toBe(2);
     const second = (await page.evaluate(() => (window as any).drafts))[1];
     expect(second.attachments[0].name).toBe("Checkout marked.png");
-    expect(second.text).toMatch(/^In the app preview[\s\S]*- #pay \("Pay now"\)\n {3}Marks \(page px\): box /);
+    expect(second.text).toMatch(/^In the app preview[\s\S]*- #pay \("Pay now"\)\n {3}Marks \(page px\): line /);
     expect(second.text).not.toContain("approximate");
     expect(requests.at(-1)?.scroll).toEqual({ x: 0, y: 0 });
     expect(requests.at(-1)?.html).toContain('value="SPRING"');
     expect(requests.at(-1)?.html).not.toContain("<script");
 
-    // Compare: mark the "after" screenshot itself — the exact frame, no retake.
+    // Compare: annotate the "after" screenshot itself — the exact frame, no retake.
     const grey = (v: number) => ({ revision: v, at: v, png: encodePng(780, 1688, Buffer.alloc(780 * 1688 * 3, 100 + v * 50)) });
     registry.getView(id)!.shots = [grey(0), grey(1)];
     const shots = requests.length;
     await fromMenu(shell, "Reload");
     await fromMenu(shell, "Compare with before");
-    await shell.getByRole("button", { name: "Draw on “now”" }).click();
+    await shell.getByRole("button", { name: "Annotate “now”" }).click();
+    await shell.getByRole("radio", { name: "Box" }).click();
     const after = (await shell.getByRole("img", { name: "After the agent’s last change" }).boundingBox())!;
     await page.mouse.move(after.x + 10, after.y + 10); await page.mouse.down(); await page.mouse.move(after.x + 60, after.y + 40, { steps: 4 }); await page.mouse.up();
-    await shell.getByRole("button", { name: "Done" }).click();
-    await expect(shell.locator("#draft-context")).toContainText("On the Compare screenshot after the agent’s last change");
-    await shell.getByRole("button", { name: "Add to chat" }).click();
+    await expect(shell.locator("#comment-card")).toBeVisible();
+    await shell.locator("#draw-send").click();
     await expect.poll(() => page.evaluate(() => (window as any).drafts.length)).toBe(3);
     const third = (await page.evaluate(() => (window as any).drafts))[2];
     expect(third.attachments[0].name).toBe("Checkout marked.png");
-    expect(third.text).toMatch(/Marks \(screenshot px\): pen 10,10–60,40$/);
+    expect(third.text).toMatch(/On the Compare screenshot after the agent’s last change[\s\S]*Marks \(screenshot px\): box 10,10–60,40$/);
     expect(requests.length).toBe(shots);
   } finally { gateway.close(); await fs.rm(dir, { recursive: true, force: true }); }
 });
@@ -637,15 +615,15 @@ test("a reviewer on a shared link can pin a note to an element", async ({ page }
     await page.goto(gateway.share(id).url);
     const app = page.frameLocator('#app');
     await expect(app.getByRole("button", { name: "Add transaction" })).toBeVisible();
-    await markAt(page, page, app.getByRole("button", { name: "Add transaction" }));
+    await annotateElement(page, page, app.getByRole("button", { name: "Add transaction" }));
     // Under 16px, iOS zooms the page in when the note box takes focus.
-    const note = page.getByRole("textbox", { name: "What should change?" });
+    const note = page.getByRole("textbox", { name: "Comment on annotation" });
     await expect(note).toHaveCSS("font-size", "16px");
     await expect(page.locator('#mic')).toBeHidden();
     await note.fill("Use a plus icon here");
     await page.screenshot({ path: testInfo.outputPath("reviewer-note.png") });
-    await page.getByRole("button", { name: "Send note" }).click();
-    await expect(page.locator('#status')).toContainText("Note sent without a picture");
+    await page.locator('#draw-send').click();
+    await expect(page.locator('#status')).toContainText("Feedback sent without a picture");
     expect(registry.getView(id)!.notes).toEqual([expect.objectContaining({ note: "Use a plus icon here", selector: "button.cta", text: "Add transaction", path: "/" })]);
   } finally { fixture.close(); await fs.rm(dir, { recursive: true, force: true }); }
 });

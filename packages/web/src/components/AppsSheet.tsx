@@ -247,11 +247,24 @@ export function AppsSheet({ sessionId, appId, nodeId, openView, openOfferPort, o
     finally { if (generation.current === current) setBusy(false); }
   };
 
-  if (peek) return <PreviewPeek docked={docked} url={peek.url} name={peek.app.name} sessionId={sessionId} appId={peek.app.id} viewId={peek.view.id} onClose={done}
-    access={<AppAccess sessionId={sessionId} appId={peek.app.id} viewId={peek.view.id} name={peek.view.name} nodeId={nodeId} disabled={!online || !result?.previewAvailable} onRevoked={() => setPreviewRevoked(true)} />}
-    revoked={previewRevoked}
-    onManage={() => setPeek(null)}
-    onOpenInTab={() => { const { app, view } = peek; setPeek(null); void open({ app, view }, "tab"); }} />;
+  const updateViewSharing = (appId: string, viewId: string, sharing: import("@bivy/core").AppViewSharing | null) => {
+    setResult((prev) => prev && {
+      ...prev,
+      apps: prev.apps.map((app) => app.id !== appId ? app : {
+        ...app,
+        views: app.views.map((view) => view.id === viewId && view.kind === "web" ? { ...view, sharing: sharing ?? undefined } : view),
+      }),
+    });
+  };
+  if (peek) {
+    const liveView = result?.apps.find((a) => a.id === peek.app.id)?.views.find((v) => v.id === peek.view.id);
+    const liveSharing = liveView?.kind === "web" ? liveView.sharing : peek.view.kind === "web" ? peek.view.sharing : undefined;
+    return <PreviewPeek docked={docked} url={peek.url} name={peek.app.name} sessionId={sessionId} appId={peek.app.id} viewId={peek.view.id} onClose={done}
+      access={<AppAccess sessionId={sessionId} appId={peek.app.id} viewId={peek.view.id} name={peek.view.name} nodeId={nodeId} sharing={liveSharing} disabled={!online || !result?.previewAvailable} onRevoked={() => setPreviewRevoked(true)} onSharingChange={(next) => updateViewSharing(peek.app.id, peek.view.id, next)} />}
+      revoked={previewRevoked}
+      onManage={() => setPeek(null)}
+      onOpenInTab={() => { const { app, view } = peek; setPeek(null); void open({ app, view }, "tab"); }} />;
+  }
   // A backend view's draft goes to the composer, like reviewer notes do.
   const toMessage = (text: string) => {
     if (remote || activeSessionId !== sessionId || !controller.prefillComposer(text)) seedSessionDraft(localStorage, sessionId, text);
@@ -316,7 +329,7 @@ export function AppsSheet({ sessionId, appId, nodeId, openView, openOfferPort, o
                   </button>} />
             {view.kind === "terminal" && <code className="apps-cmd">{formatCommand(view.command, view.args)}</code>}
             {view.kind === "web" && <div className="apps-view-tools">
-              <AppAccess sessionId={sessionId} appId={app.id} viewId={view.id} name={view.name} nodeId={nodeId} address={view.address} disabled={busy || !online || !previewOk} onRevoked={() => setLink(null)} />
+              <AppAccess sessionId={sessionId} appId={app.id} viewId={view.id} name={view.name} nodeId={nodeId} address={view.address} sharing={view.sharing} disabled={busy || !online || !previewOk} onRevoked={() => setLink(null)} onSharingChange={(next) => updateViewSharing(app.id, view.id, next)} />
               {view.managed && !remote && <button className="btn sm ghost" disabled={busy || !online} onClick={() => void logs(app, view)} aria-label={`${view.source === "display" ? "App" : "Server"} logs for ${view.name}`}><LogsIcon size={15} />Logs</button>}
             </div>}
             {view.kind === "web" && view.notes?.length ? <div className="apps-notes" role="group" aria-label={`Reviewer notes on ${view.name}`}>

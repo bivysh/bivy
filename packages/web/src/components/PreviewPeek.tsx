@@ -151,11 +151,11 @@ export function PreviewPeek({ url, name, sessionId, appId, viewId, onClose, onOp
             allow="clipboard-read; clipboard-write" onLoad={capabilities} />
           {marking && <div className="preview-marking" role={marking.state === "working" ? "status" : "alert"}>
             {marking.state === "working"
-              ? <div className="banner inline" data-tone="neutral"><Spinner size="sm" /><span className="banner-text">Adding a picture of what you marked…</span></div>
+              ? <div className="banner inline" data-tone="neutral"><Spinner size="sm" /><span className="banner-text">Capturing annotated preview…</span></div>
               : <div className="banner inline" data-tone={marking.state === "off" ? "neutral" : "danger"}>
                   <span className="banner-text">{marking.state === "off"
-                    ? "Screenshots are off on this machine, so there’s no picture. Your marks and the elements you marked still go with your words."
-                    : `Couldn’t add the picture: ${marking.message}`}</span>
+                    ? "Screenshots are off on this machine, so there’s no picture. Your annotations and comments still go to chat."
+                    : `Couldn’t capture the picture: ${marking.message}`}</span>
                   <span className="banner-actions">
                     {marking.state === "off"
                       ? <button className="btn primary" onClick={() => void enableShots(marking.text, marking.mark)}>Turn on and add picture</button>
