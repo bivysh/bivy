@@ -11,7 +11,7 @@ import { NoticeCard } from "./NoticeCard.js";
 import { DelegationCard } from "./DelegationCard.js";
 import { ToolGroup } from "./ToolGroup.js";
 import { TurnWork } from "./TurnWork.js";
-import { entryTurnKind, noteSnippet, rowsBefore, splitTurn, startBefore, turnSpans, turnStartOf, withoutReviewedLaunchers, type TurnItemKind } from "../turnWork.js";
+import { entryTurnKind, isDiagnosticTool, noteSnippet, rowsBefore, splitTurn, startBefore, turnSpans, turnStartOf, withoutReviewedLaunchers, type TurnItemKind } from "../turnWork.js";
 import { PlanCard } from "./PlanCard.js";
 import { HandoffSeedLine } from "./HandoffSeedLine.js";
 import { MessageAttachments } from "./AttachmentChip.js";
@@ -626,7 +626,7 @@ function groupEntries(entries: TranscriptEntry[]): RenderItem[] {
 /** Tool calls and thinking are work; agent output (files, apps, plans, notices)
  *  stays in view; other assistant prose is narration or the answer. */
 function turnItemKind(item: RenderItem): TurnItemKind {
-  if (item.kind === "tools") return "work";
+  if (item.kind === "tools") return item.tools.every((tool) => isDiagnosticTool(tool)) ? "diagnostic" : "work";
   if (item.kind === "plan") return "output";
   return entryKind(item.entry);
 }

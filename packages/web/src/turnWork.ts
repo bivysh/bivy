@@ -5,10 +5,19 @@ import type { TranscriptEntry } from "@bivy/core";
 export type TurnItemKind =
   /** Tool calls and thinking: always part of the work. */
   | "work"
+  /** Passive process stream output (stderr/stdout): folds into work without demoting a trailing answer. */
+  | "diagnostic"
   /** Assistant prose: interim narration before the last work step, the answer after it. */
   | "prose"
   /** Something the agent produced (files, apps, a plan, a notice): stays visible. */
   | "output";
+
+const DIAGNOSTIC_TOOLS = new Set(["agent_output", "agent-output", "agentoutput", "stderr", "stdout"]);
+
+/** Whether a tool entry is passive process stream output (e.g. CLI stderr) rather than an agent tool call. */
+export function isDiagnosticTool(tool: { name?: string } | undefined): boolean {
+  return Boolean(tool?.name && DIAGNOSTIC_TOOLS.has(tool.name.toLowerCase()));
+}
 
 export type TurnSplit<T> = { work: T[]; outputs: T[]; answer: T[] };
 
@@ -19,7 +28,10 @@ export type TurnSplit<T> = { work: T[]; outputs: T[]; answer: T[] };
  * assistant prose is narration or the answer.
  */
 export function entryTurnKind(entry: TranscriptEntry, isPlan: (tool: NonNullable<TranscriptEntry["tool"]>) => boolean): TurnItemKind {
-  if (entry.tool) return isPlan(entry.tool) ? "output" : "work";
+  if (entry.tool) {
+    if (isPlan(entry.tool)) return "output";
+    return isDiagnosticTool(entry.tool) ? "diagnostic" : "work";
+  }
   // A screenshot a tool returned is how the agent checked its work, not
   // something it made for the reader: it folds into the work line.
   if (entry.role === "thinking" || entry.toolOutput) return "work";
@@ -45,11 +57,23 @@ export function withoutReviewedLaunchers(entries: TranscriptEntry[]): Transcript
 export function splitTurn<T>(items: T[], kindOf: (item: T) => TurnItemKind): TurnSplit<T> {
   const kinds = items.map(kindOf);
   const lastWork = kinds.lastIndexOf("work");
-  if (lastWork < 0) return { work: [], outputs: [], answer: items };
+  if (lastWork < 0) {
+    if (!kinds.includes("diagnostic")) return { work: [], outputs: [], answer: items };
+    const work: T[] = [];
+    const answer: T[] = [];
+    items.forEach((item, index) => (kinds[index] === "diagnostic" ? work : answer).push(item));
+    return { work, outputs: [], answer };
+  }
   const work: T[] = [];
   const outputs: T[] = [];
+  const answer: T[] = [];
   items.slice(0, lastWork + 1).forEach((item, index) => (kinds[index] === "output" ? outputs : work).push(item));
-  return { work, outputs, answer: items.slice(lastWork + 1) };
+  items.slice(lastWork + 1).forEach((item, index) => {
+    const kind = kinds[lastWork + 1 + index];
+    if (kind === "diagnostic") work.push(item);
+    else answer.push(item);
+  });
+  return { work, outputs, answer };
 }
 
 /** One quiet line of interim prose for the collapsed work row. */

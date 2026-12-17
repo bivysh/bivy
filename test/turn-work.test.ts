@@ -56,3 +56,23 @@ const split = splitTurn(entries.slice(1), kind);
 assert.deepEqual(split.work.map((entry) => entry.id), ["think", "tool", "shot"]);
 assert.deepEqual(split.outputs.map((entry) => entry.id), ["note"]);
 assert.deepEqual(split.answer.map((entry) => entry.id), ["plan", "final"]);
+
+// Trailing diagnostic CLI output (agent_output / stderr) folds into work
+// without demoting the agent's final answer into the collapsed work block.
+const withStderr: TranscriptEntry[] = [
+  { id: "tool1", role: "tool", text: "", tool: { callId: "t1", name: "shell", input: {}, status: "done" } },
+  { id: "final", role: "assistant", text: "All done!" },
+  { id: "stderr", role: "tool", text: "", tool: { callId: "agent-output", name: "agent_output", input: { stream: "stderr", output: "warn" }, status: "done" } },
+];
+const splitWithStderr = splitTurn(withStderr, kind);
+assert.deepEqual(splitWithStderr.work.map((e) => e.id), ["tool1", "stderr"]);
+assert.deepEqual(splitWithStderr.answer.map((e) => e.id), ["final"]);
+
+// Even when a turn has no real tools — only a reply plus CLI stderr — the reply stays visible.
+const replyOnlyWithStderr: TranscriptEntry[] = [
+  { id: "final", role: "assistant", text: "Here is the answer." },
+  { id: "stderr", role: "tool", text: "", tool: { callId: "agent-output", name: "agent_output", input: { stream: "stderr", output: "warn" }, status: "done" } },
+];
+const splitReplyOnly = splitTurn(replyOnlyWithStderr, kind);
+assert.deepEqual(splitReplyOnly.work.map((e) => e.id), ["stderr"]);
+assert.deepEqual(splitReplyOnly.answer.map((e) => e.id), ["final"]);

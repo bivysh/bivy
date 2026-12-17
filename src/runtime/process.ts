@@ -666,6 +666,9 @@ class ProcessSession implements RuntimeSession {
     });
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
+      // Never emit trailing CLI shutdown stderr as a new tool step after the
+      // parser has already closed the turn (or while interrupting for a steer).
+      if (messagesPushed || this.steeringAbort) return;
       this.emit({ type: "tool_execution_update", toolName: "agent_output", toolCallId: "agent-output", input: { stream: "stderr", output: stripAnsi(stderr.slice(-4000)) } });
     });
     child.on("error", (error) => {
