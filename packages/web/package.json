@@ -21,13 +21,13 @@
     "@xterm/addon-web-links": "^0.12.0",
     "@xterm/addon-webgl": "^0.19.0",
     "@xterm/xterm": "^6.0.0",
-    "cronstrue": "^3.43.0",
-    "highlight.js": "^11.12.0",
-    "mermaid": "^11.17.2",
+    "cronstrue": "^3.69.0",
+    "highlight.js": "^11.13.0",
+    "mermaid": "^12.4.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "vega": "^6.4.0",
-    "vega-embed": "^7.3.0",
+    "vega": "^6.4.2",
+    "vega-embed": "^7.5.0",
     "vega-lite": "^6.5.0"
   },
   "devDependencies": {
