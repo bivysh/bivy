@@ -20,7 +20,7 @@
   "dependencies": {
     "@bivy/automation-core": "file:../../packages/automation-core",
     "@bivy/core": "file:../../packages/core",
-    "@sentry/node": "^10.78.0",
+    "@sentry/node": "^10.78.1",
     "@types/web-push": "^3.6.4",
     "cron-parser": "^5.10.6",
     "express": "^5.3.0",
